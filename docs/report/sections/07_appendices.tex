@@ -1,0 +1,124 @@
+\appendix
+
+\section{Các module Lab 1 và Lớp tiện ích dùng chung (\code{src/common/})}
+
+\begin{table}[H]
+  \centering
+  \caption{Danh mục module Lab 1 (\code{src/labs/lab01\_basics/}) và \code{src/common/}}
+  \label{tab:app_a}
+  {\small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.1cm} X}
+    \toprule
+    \textbf{Module / File} & \textbf{Vai trò thực tế trong mã nguồn} \\
+    \midrule
+    \code{src/labs/lab01\_basics/io.py} & Facade tái xuất \code{load\_image}, \code{save\_image}, \code{convert\_image\_format}, \code{get\_image\_properties} từ \code{src/common/io.py}. \\
+    \code{src/labs/lab01\_basics/color.py} & Facade tái xuất \code{bgr\_to\_rgb}, \code{rgb\_to\_bgr}, chuyển đổi Grayscale/HSV/Lab và các hàm PIL tương ứng từ \code{src/common/color.py}. \\
+    \code{src/labs/lab01\_basics/geometry.py} & Cắt ROI và Resize cho cả OpenCV (\code{crop\_roi}, \code{resize\_by\_scale}, \code{resize\_by\_dimensions}) và Pillow (\code{crop\_roi\_pil}, \code{resize\_pil\_*}). \\
+    \code{src/labs/lab01\_basics/drawing.py} & Vẽ line, rectangle, circle và chèn nhãn văn bản lên bản sao ảnh. \\
+    \code{src/labs/lab01\_basics/visuals.py} & Trực quan hóa lưới so sánh ảnh (\code{plot\_side\_by\_side}, không gian màu, kênh HSV). \\
+    \code{src/labs/lab01\_basics/pipeline.py} & Pipeline tự động \code{run\_lab01()}, xuất 11 artifacts vào \code{experiments/predictions/lab01/}. \\
+    \code{src/common/config.py}, \code{device.py}, \code{logger.py}, \code{metrics.py} & Tiện ích dùng chung: đọc cấu hình YAML, chọn CPU/CUDA, ghi nhật ký cấu trúc, tính PSNR/SSIM/MSE. \\
+    \code{src/common/visualizers/} & Bộ vẽ chuẩn dùng chung: \code{grid\_plots.py}, \code{image\_plots.py}, \code{metric\_plots.py}. \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\section{Các module nội bộ của Lab 2 (\code{src/labs/lab02\_filters/})}
+
+\begin{table}[H]
+  \centering
+  \caption{Danh mục module và kiểm thử của Lab 2}
+  \label{tab:app_b}
+  {\small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.1cm} X}
+    \toprule
+    \textbf{Module / File} & \textbf{Vai trò thực tế trong mã nguồn} \\
+    \midrule
+    \code{src/labs/lab02\_filters/filter\_utils.py} & Kiểm tra hợp lệ ảnh (\code{\_validate\_image}), kích thước kernel (\code{\_validate\_kernel\_size}) và tìm thư mục gốc dự án. \\
+    \code{src/labs/lab02\_filters/point\_ops.py} & Toán tử điểm ảnh: Brightness, Contrast, Negative và Thresholding (\code{cv2.THRESH\_BINARY}). \\
+    \code{src/labs/lab02\_filters/linear\_filters.py} & Lọc Mean, Gaussian, Sharpen (kernel tâm 5 chuẩn) và kiểm chứng tổng hệ số kernel. \\
+    \code{src/labs/lab02\_filters/edge\_filters.py} & Phát hiện biên Sobel, Prewitt, độ lớn gradient và toán tử Laplacian (\code{apply\_laplacian}). \\
+    \code{src/labs/lab02\_filters/nonlinear\_filters.py} & Tạo nhiễu muối tiêu, lọc Median và lọc song phương Bilateral. \\
+    \code{src/labs/lab02\_filters/visuals.py} & Lưới so sánh và 8 hàm biểu đồ phân tích (PDF/CDF, 2D FFT, transfer curves, gradient 3D/vector, bilateral profile). \\
+    \code{src/labs/lab02\_filters/pipeline.py} & Pipeline tự động \code{run\_lab02()} và ghi log kernel. \\
+    \code{tests/test\_\{filters,lab02\_*\}.py} & 35 test cases (22 trong \code{test\_filters.py}, 5 atomic, 8 visuals). \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\section{Các module của Lab 3 (\code{src/labs/lab03\_canny/})}
+
+\begin{table}[H]
+  \centering
+  \caption{Danh mục module, cấu hình và kiểm thử của Lab 3}
+  \label{tab:app_c}
+  {\small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.1cm} X}
+    \toprule
+    \textbf{Module / File} & \textbf{Vai trò thực tế trong mã nguồn} \\
+    \midrule
+    \code{src/labs/lab03\_canny/canny\_core.py} & Cài đặt đầy đủ Canny 5 giai đoạn vector hóa (\code{custom\_canny\_pipeline}). \\
+    \code{src/labs/lab03\_canny/canny\_wrappers.py} & Wrapper cho OpenCV Canny, scikit-image Canny, Sobel (\code{run\_sobel}) và Laplacian (\code{run\_laplacian}). \\
+    \code{src/labs/lab03\_canny/canny\_advanced.py} & \code{run\_auto\_canny}, \code{run\_otsu\_canny}, \code{run\_multichannel\_canny} và \code{run\_di\_zenzo\_gradient}. \\
+    \code{src/labs/lab03\_canny/canny\_downstream.py} & Phân đoạn hình thái học, \code{detect\_hough\_circles}, \code{detect\_hough\_lines}, \code{classify\_polygon\_contours} và \code{TemporalEdgeFilter}. \\
+    \code{src/labs/lab03\_canny/canny\_metrics.py} & Tính chỉ số Pratt's FOM, Edge F1-score và khoảng cách Hausdorff. \\
+    \code{src/labs/lab03\_canny/visuals.py} & 9 hàm vẽ biểu đồ so sánh thư viện, $\sigma$, ngưỡng, nhiễu, tương phản, Hough và phân đoạn. \\
+    \code{src/labs/lab03\_canny/pipeline.py} & Pipeline \code{Lab03Pipeline} chạy toàn bộ thí nghiệm từ YAML. \\
+    \code{configs/experiment/lab03\_canny.yaml} & Cấu hình siêu tham số Canny, CLAHE, Hough và hình thái học. \\
+    \code{tests/test\_\{canny,lab03\_*\}.py} & 22 test cases (11 trong \code{test\_canny.py}, 4 atomic, 7 visuals). \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\section{Các module của Lab 4 (\code{src/labs/lab04\_wavelet/})}
+
+\begin{table}[H]
+  \centering
+  \caption{Danh mục module, cấu hình và kiểm thử của Lab 4}
+  \label{tab:app_d}
+  {\small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.1cm} X}
+    \toprule
+    \textbf{Module / File} & \textbf{Vai trò thực tế trong mã nguồn} \\
+    \midrule
+    \code{src/labs/lab04\_wavelet/wavelet\_pairs.py} & Nạp 26 ảnh nguồn, tạo 104 biến thể và quản lý manifest 147 cặp Calibration/Evaluation. \\
+    \code{src/labs/lab04\_wavelet/wavelet\_core.py} & Tạo Wavelet Hash (RGB/Gray, median/mean, Gray Step), cùng \code{average\_hash}, \code{difference\_hash}, \code{phash\_dct}. \\
+    \code{src/labs/lab04\_wavelet/wavelet\_distance.py} & Tính khoảng cách Hamming (\code{hamming\_distance}, chuẩn hóa, ma trận đôi một) và tìm kiếm Top-$k$. \\
+    \code{src/labs/lab04\_wavelet/wavelet\_distortions.py} & Tạo các phép biến dạng quang học (brightness, contrast, blur, JPEG, noise) và hình học (scale, crop, rotate, flip). \\
+    \code{src/labs/lab04\_wavelet/wavelet\_evaluation.py} & Chọn ngưỡng Youden $J$, đánh giá Precision/Recall/F1/AUC, độ bền (\code{measure\_robustness}) và so sánh cấu hình. \\
+    \code{src/labs/lab04\_wavelet/visuals.py} & Vẽ 2D DWT, tách kênh RGB, bit quantization, ma trận Hamming, ROC/PR và Top-$k$. \\
+    \code{src/labs/lab04\_wavelet/pipeline.py} & \code{Lab04Pipeline} benchmark 12 biến dạng (wHash vs aHash/dHash/pHash), multi-hash xoay và MIH indexing. \\
+    \code{configs/dataset/lab04\_pairs.yaml}, \code{configs/experiment/lab04\_wavelet.yaml} & Cấu hình bộ cặp ảnh (kèm SHA-256) và siêu tham số Wavelet. \\
+    \code{tests/test\_\{wavelet\_hash,lab04\_*\}.py} & 36 test cases trên 5 file kiểm thử. \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\section{Các module Lab 5, Scripts và Thống kê Kiểm thử Toàn dự án}
+
+\begin{table}[H]
+  \centering
+  \caption{Danh mục module, scripts và kiểm thử của Lab 5 (\code{src/labs/lab05\_facenet/})}
+  \label{tab:app_e}
+  {\small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{6.1cm} X}
+    \toprule
+    \textbf{Module / File} & \textbf{Vai trò thực tế trong mã nguồn} \\
+    \midrule
+    \code{src/labs/lab05\_facenet/face\_database.py} & Quản lý \code{FaceDatabase} (\code{.npz}), \code{l2\_normalize\_numpy} và multi-sample centroid pooling. \\
+    \code{src/labs/lab05\_facenet/face\_preprocessing.py} & \code{validate\_and\_clip\_bbox} (lọc box $<10$ px), \code{crop\_face\_with\_margin}, resize \code{INTER\_AREA} $160\times 160$. \\
+    \code{src/labs/lab05\_facenet/facenet\_extractor.py} & \code{FaceNetExtractor} (\code{InceptionResnetV1}, hỗ trợ \code{vggface2}/\code{casia-webface}, batch inference). \\
+    \code{src/labs/lab05\_facenet/mtcnn\_detector.py} & \code{MTCNNDetector}, dataclass \code{DetectedFace}, phát hiện và sắp xếp theo diện tích. \\
+    \code{src/labs/lab05\_facenet/similarity\_matcher.py} & \code{compute\_cosine\_similarity} (có kiểm tra NaN/Inf và vector 0) và \code{SimilarityMatcher} ($> 0.7$). \\
+    \code{src/labs/lab05\_facenet/face\_registration.py} & \code{FaceRegistrationPipeline} (\code{register\_single\_frame}, \code{register\_from\_directory}). \\
+    \code{src/labs/lab05\_facenet/webcam\_recognition.py} & \code{WebcamManager}, \code{VideoCaptureProtocol} và \code{RealtimeRecognitionPipeline} (OSD, phím \code{Q}/\code{ESC}/\code{S}). \\
+    \code{src/labs/lab05\_facenet/visuals.py} & \code{FPSMeter}, \code{FaceVisualizer} và 8 hàm vẽ phân tích embedding/t-SNE/ROC. \\
+    \code{src/labs/lab05\_facenet/pipeline.py} & \code{run\_lab05\_pipeline} (chế độ \code{auto}/\code{webcam}/\code{batch}/\code{simulation}) và nạp YAML. \\
+    \code{scripts/lab05/*.py} & 5 script: tải weights, đăng ký khuôn mặt, chạy webcam, tạo artifacts, kết xuất báo cáo HTML. \\
+    \code{configs/dataset/lab05\_faces.yaml}, \code{configs/experiment/lab05\_facenet.yaml} & Cấu hình dữ liệu khuôn mặt và siêu tham số MTCNN/FaceNet. \\
+    \code{tests/test\_lab05\_*.py} & 27 test cases (4 atomic, 4 smoke, 13 unit, 6 visuals). \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\textbf{Tổng hợp kiểm thử toàn repository:} Lệnh \code{pytest --collect-only -q} ghi nhận tổng cộng \textbf{148 ca kiểm thử trên 22 tệp}, gồm: nhóm dùng chung/mô hình (10 kiểm thử: \code{test\_common\_device}, \code{test\_common\_io\_color}, \code{test\_common\_metrics}, \code{test\_models}), Lab 1 (18), Lab 2 (35), Lab 3 (22), Lab 4 (36), và Lab 5 (27). Ngoài ra, \code{scripts/run\_lab.sh} hỗ trợ chạy tự động từng bài thực hành hoặc toàn bộ (\code{all}).

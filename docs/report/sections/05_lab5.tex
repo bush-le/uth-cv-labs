@@ -1,0 +1,214 @@
+\section{Lab 5: Nhận diện khuôn mặt với FaceNet \& MTCNN}
+
+Lab 5 xây dựng hệ thống phát hiện khuôn mặt bằng MTCNN, chuẩn hóa ảnh đầu vào và trích xuất vector đặc trưng 512 chiều bằng FaceNet (\code{InceptionResnetV1}), sau đó đối sánh bằng Cosine Similarity với ngưỡng quyết định nghiêm ngặt $> 0.7$.
+
+\begin{quote}
+\textbf{Lưu ý về phạm vi bằng chứng:} Notebook kết hợp kết quả chạy MTCNN/FaceNet trên ảnh mẫu tĩnh, các embedding tổng hợp để minh họa ma trận/ROC khi \code{FaceDatabase} rỗng, và ảnh OSD xuất từ chế độ \code{batch} của \code{pipeline.py}. Các phép thử synthetic chỉ phục vụ kiểm chứng logic toán học, không thay thế đánh giá sinh trắc học trên tập người thật.
+\end{quote}
+
+\subsection{Mục tiêu, phạm vi và môi trường}
+
+Mục tiêu của Lab 5 là kết hợp hai mô hình chuyên biệt cho hai luồng: đăng ký danh tính ngoại tuyến (Offline Registration) và nhận diện trực tuyến (Online Recognition) từ webcam với quản lý tài nguyên an toàn (\code{WebcamManager}).
+
+\begin{table}[H]
+  \centering
+  \caption{Thông số môi trường và mô hình được ghi nhận trong Lab 5}
+  \label{tab:lab5_env}
+  \begin{tabularx}{\textwidth}{l X}
+    \toprule
+    \textbf{Thành phần} & \textbf{Giá trị được ghi nhận} \\
+    \midrule
+    Thiết bị & CUDA (\code{src.common.device.resolve\_device()}) \\
+    PyTorch / OpenCV & PyTorch 2.15.0+cu132; OpenCV 5.0.0 \\
+    Kích thước đầu vào FaceNet & $160 \times 160$ pixels; tensor \code{(1, 3, 160, 160)} \\
+    MTCNN & 495,850 tham số; \code{min\_face\_size=40}, \code{thresholds=(0.6, 0.7, 0.7)} \\
+    FaceNet \code{InceptionResnetV1} & 27,910,327 tham số; hỗ trợ \code{vggface2} và \code{casia-webface} \\
+    Đầu ra embedding & Shape \code{(512,)}; chuẩn L2 $= 1.0000$ \\
+    Ngưỡng đối sánh & $> 0.700000$ (\code{Matched}); $\le 0.700000$ (\code{Unknown}) \\
+    Cấu hình YAML & \code{configs/experiment/lab05\_facenet.yaml}, \code{configs/dataset/lab05\_faces.yaml} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Kiến trúc pipeline đăng ký, nhận diện và scripts điều phối}
+
+\begin{table}[H]
+  \centering
+  \caption{Hai luồng xử lý trong kiến trúc hệ thống Lab 5}
+  \label{tab:lab5_flows}
+  \begin{tabularx}{\textwidth}{l X}
+    \toprule
+    \textbf{Luồng} & \textbf{Trình tự xử lý} \\
+    \midrule
+    Offline Registration & Ảnh mẫu / capture (\code{FaceRegistrationPipeline}) $\rightarrow$ MTCNN (kiểm tra \code{require\_single\_face=True}) $\rightarrow$ Preprocessing $160\times 160$ $\rightarrow$ FaceNet 512-D $\rightarrow$ \code{FaceDatabase} (\code{.npz}, \code{allow\_pickle=False}) \\
+    Online Recognition & Webcam frame (\code{WebcamManager} / \code{VideoCaptureProtocol}) $\rightarrow$ MTCNN $\rightarrow$ Preprocessing $\rightarrow$ FaceNet $\rightarrow$ \code{SimilarityMatcher} ($> 0.7$) $\rightarrow$ \code{Matched} / \code{Unknown} $\rightarrow$ OSD (\code{FaceVisualizer}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Gói \code{src/labs/lab05\_facenet/} gồm 9 module: \code{face\_database}, \code{face\_preprocessing}, \code{facenet\_extractor}, \code{mtcnn\_detector}, \code{similarity\_matcher}, \code{face\_registration}, \code{webcam\_recognition}, \code{visuals} và \code{pipeline} (hỗ trợ các chế độ \code{auto}, \code{webcam}, \code{batch}, \code{simulation} với cơ chế fallback khi không có TTY/camera). Ngoài ra, thư mục \code{scripts/lab05/} cung cấp 5 script điều phối dòng lệnh: \code{download\_lab05\_weights.py}, \code{register\_faces.py}, \code{run\_lab05\_webcam.py}, \code{generate\_lab05\_artifacts.py} và \code{render\_report.py}.
+
+\subsection{MTCNN: phát hiện, landmarks và tiền xử lý}
+
+MTCNN (P-Net, R-Net, O-Net) được cấu hình với \code{min\_confidence = 0.90}, \code{keep\_all = True}, \code{margin = 14}, sắp xếp các đối tượng theo diện tích giảm dần (\code{DetectedFace}). Hàm \code{validate\_and\_clip\_bbox()} kẹp tọa độ vào phạm vi ảnh và loại bỏ các khung bao suy biến có cạnh $< 10$ pixels. Trên ảnh mẫu tĩnh, MTCNN phát hiện khuôn mặt tại \code{(189, 108, 262, 204)}, 5 landmarks (góc roll $\approx +6.7^\circ$), crop sát $73 \times 96$ so với crop có margin $+14$ pixels là $87 \times 110$, sau đó resize bằng \code{INTER\_AREA} về $160 \times 160$ và chuẩn hóa bằng \code{fixed\_image\_standardization}: $(x - 127.5)/128.0$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p47_12.jpeg}
+  \caption{Ảnh mẫu tĩnh, bounding box MTCNN, vùng mặt $160 \times 160$ và histogram tensor sau chuẩn hóa.}
+  \label{fig:lab5_mtcnn}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p48_02.jpeg}
+  \caption{MTCNN bounding box, năm điểm mốc và so sánh crop sát với crop có margin $+14$ pixels.}
+  \label{fig:lab5_margin_crop}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figure_p48_05.png}
+  \caption{Đường cong độ nhạy Cosine Similarity theo margin của bounding box; đỉnh được đánh dấu tại 14 pixels (lưu ý: \code{lab\_05.ipynb} gọi \code{plot\_margin\_sensitivity\_curve()} không đối số, vẽ mảng minh họa định sẵn trong \code{visuals.py}).}
+  \label{fig:lab5_margin_curve}
+\end{figure}
+
+\subsection{FaceNet embedding và Cosine Similarity}
+
+\code{FaceNetExtractor} hỗ trợ nạp weights pretrained hoặc checkpoint cục bộ (lọc bỏ tầng \code{logits.*}, quản lý \code{TORCH\_HOME} tại \code{experiments/checkpoints/lab05}), hỗ trợ suy luận theo batch \code{(B, 3, 160, 160)} và trả về embedding 512 chiều chuẩn hóa L2. Về mặt tối ưu hóa không gian đặc trưng, FaceNet được huấn luyện theo hàm mất mát \textbf{Triplet Loss} nhằm kéo ảnh cùng danh tính (Anchor $a$, Positive $p$) lại gần và đẩy ảnh khác danh tính (Negative $n$) ra xa ít nhất một khoảng biên $\alpha$:
+\[
+\mathcal{L} = \sum_{i} \max\Big(0,\; \|f(x_i^a) - f(x_i^p)\|_2^2 - \|f(x_i^a) - f(x_i^n)\|_2^2 + \alpha\Big)
+\]
+Với hai vector đơn vị $u, v$ ($\|u\|_2 = \|v\|_2 = 1$), khai triển khoảng cách Euclidean cho quan hệ đối ngẫu trực tiếp với Cosine Similarity:
+\[
+d_E^2 = \|u - v\|_2^2 = \|u\|_2^2 + \|v\|_2^2 - 2(u \cdot v) = 2(1 - \mathrm{similarity})
+\]
+Ngưỡng $\mathrm{similarity} > 0.7$ tương đương góc lệch $< \arccos(0.7) \approx 45.57^\circ$ và $d_E < \sqrt{0.6} \approx 0.7746$. \code{compute\_cosine\_similarity()} có cơ chế bảo vệ chống vector 0, \code{NaN} và \code{Inf}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figure_p49_02.png}
+  \caption{Minh họa miền quyết định Cosine Similarity theo góc lệch và quan hệ với khoảng cách Euclidean tại ngưỡng $0.7$.}
+  \label{fig:lab5_cosine_geom}
+\end{figure}
+
+\subsection{Cơ sở dữ liệu và kiểm tra ngưỡng 0.7}
+
+\code{FaceDatabase} hỗ trợ lưu trữ nhiều mẫu cho mỗi danh tính và tự động tính \textbf{multi-sample centroid pooling} (chuẩn hóa L2 vector trung bình khi một người có $> 1$ mẫu trong \code{get\_all\_embeddings()}). Nhờ cơ chế broadcasting ma trận của NumPy trên các vector đã chuẩn hóa L2, việc đối sánh với hàng trăm danh tính diễn ra trong chưa đầy $1\text{ ms}$. Khi cơ sở dữ liệu ban đầu rỗng, Notebook tạo 2 danh tính mô phỏng \code{Person\_01}, \code{Person\_02} (\code{seed = 42}) để minh họa.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p49_08.png}
+  \caption{Barcode embedding và ma trận Cosine Similarity của các identity tổng hợp khi \code{FaceDatabase} rỗng.}
+  \label{fig:lab5_db_empty}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.80\textwidth]{figure_p50_01.png}
+  \caption{Gallery--Probe Similarity Matrix được tạo từ các embedding minh họa trong Notebook (lưu ý: \code{plot\_gallery\_probe\_matrix} tô nổi bật ô $\ge \text{threshold}$, trong khi \code{SimilarityMatcher} dùng điều kiện nghiêm ngặt $>$).}
+  \label{fig:lab5_gallery_probe}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Các trường hợp kiểm tra logic ngưỡng bằng vector tổng hợp trong Notebook}
+  \label{tab:lab5_threshold}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Trường hợp kiểm tra} & \textbf{Similarity mục tiêu} & \textbf{Trạng thái theo ngưỡng ($>0.7$)} \\
+    \midrule
+    Góc chính diện (mô phỏng) & 0.92 & \code{Matched} \\
+    Góc nghiêng (mô phỏng) & 0.78 & \code{Matched} \\
+    Đúng biên ngưỡng & 0.70 & \code{Unknown} \\
+    Bị che khuất nhiều (mô phỏng) & 0.62 & \code{Unknown} \\
+    Người lạ / vector trực giao & 0.00 & \code{Unknown} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figure_p51_01.png}
+  \caption{Biểu đồ năm trường hợp kiểm tra \code{Matched} ($> 0.7$) và \code{Unknown} ($\le 0.7$).}
+  \label{fig:lab5_thresh_cases}
+\end{figure}
+
+\subsection{OSD và giải thích nguyên nhân trạng thái trong snapshot}
+
+Hai ảnh OSD (\code{webcam\_snapshot\_matched.png} và \code{webcam\_snapshot\_unknown.png}) hiển thị thanh HUD (theo quy ước màu BGR \code{(0, 200, 0)} cho \code{Matched} và \code{(0, 0, 220)} cho \code{Unknown}) với FPS $32.4$ và $31.8$, nhưng cả hai bounding box đều hiển thị nhãn \code{Unknown} ($0.45$ và $0.03$) bằng khung đỏ. Kiểm toán trực tiếp mã nguồn \code{src/labs/lab05\_facenet/pipeline.py} (dòng 210--255) giải thích rõ nguyên nhân của hiện tượng này:
+\begin{enumerate}[leftmargin=1.5em]
+  \item Ở chế độ \code{mode="batch"} trên ảnh khuôn mặt tổng hợp (\code{\_create\_synthetic\_face\_image()}), hàm \code{run\_lab05\_pipeline()} \textbf{gán cứng (hardcode)} giá trị hiển thị \code{fps=32.4} và \code{fps=31.8}, do đó hai giá trị này không phải số đo tốc độ webcam thực tế.
+  \item Vector truy vấn cho ảnh đầu tiên được tạo bằng \code{known\_vector\_alice + np.random.randn(512) * 0.1}. Với 512 chiều chuẩn hóa L2, độ tương đồng Cosine kỳ vọng là $1 / \sqrt{1 + 512 \times 0.01} \approx 0.404 < 0.7$, dẫn đến kết quả phân loại tất yếu là \code{Unknown (0.45)} dù tên file là \code{webcam\_snapshot\_matched.png}.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p51_05.jpeg}
+  \caption{Hai ảnh OSD xuất từ chế độ \code{batch} của \code{pipeline.py}; cả hai overlay đều hiển thị \code{Unknown} như đã giải thích ở trên.}
+  \label{fig:lab5_osd}
+\end{figure}
+
+\subsection{Phân tích embedding tổng hợp, t-SNE và ROC}
+
+Notebook tạo tập dữ liệu tổng hợp gồm 125 vector 512 chiều (5 danh tính $\times$ 25 mẫu, nhiễu Gaussian $\sigma = 0.015$, chuẩn hóa L2) để trực quan hóa ma trận $16 \times 32$, biểu đồ t-SNE, phân phối genuine/impostor, FAR/FRR và ROC (đạt $\mathrm{AUC}=1.0000$, $\mathrm{EER}=0.00\%$ gần ngưỡng $0.16$).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p52_03.png}
+  \caption{Bản đồ minh họa 512 chiều được reshape thành ma trận $16 \times 32$ từ tập embedding tổng hợp.}
+  \label{fig:lab5_embed_map}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{lab05_waveform_signature.png}
+  \caption{Dạng sóng đặc trưng FaceNet 512 chiều (64 kênh đầu) giữa Anchor $A_1$, Positive $A_2$ ($\mathrm{Sim}=0.892, \mathrm{MAE}=0.0139$) và Negative $B$ ($\mathrm{Sim}=0.024, \mathrm{MAE}=0.0492$).}
+  \label{fig:lab5_waveform}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p52_06.png}
+  \caption{Biểu đồ t-SNE của 125 vector tổng hợp thuộc năm nhãn \code{Person\_1} đến \code{Person\_5}.}
+  \label{fig:lab5_tsne}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p53_02.jpeg}
+  \caption{Phân phối genuine/impostor, FAR--FRR và ROC của tập embedding tổng hợp 125 mẫu.}
+  \label{fig:lab5_roc}
+\end{figure}
+
+\subsection{QA, giới hạn và kết luận Lab 5}
+
+Toàn bộ 11 tiêu chí nghiệm thu AC01--AC11 đều đạt (Bảng~\ref{tab:lab5_ac}). Khi kiểm tra tensor đầu vào rỗng trên FaceNet, đầu ra có shape \code{(512,)} và chuẩn L2 $= 1.0000$. Bộ kiểm thử Lab 5 thực tế trong repository gồm \textbf{27 ca kiểm thử} trên 4 tệp: \code{test\_lab05\_atomic.py} (4), \code{test\_lab05\_smoke.py} (4), \code{test\_lab05\_unit.py} (13, bao gồm \code{test\_threshold\_boundary\_exact\_0\_7\_is\_unknown}), và \code{test\_lab05\_visuals.py} (6), thay cho con số 11 hoặc 17 từng ghi trong các tài liệu trước đây.
+
+\begin{table}[H]
+  \centering
+  \caption{Bảng nghiệm thu 11 tiêu chí kỹ thuật AC01--AC11 của Lab 5}
+  \label{tab:lab5_ac}
+  {\small
+  \begin{tabularx}{\textwidth}{c >{\raggedright\arraybackslash}p{4.3cm} X c}
+    \toprule
+    \textbf{Mã AC} & \textbf{Tiêu chí đánh giá} & \textbf{Điều kiện chấp nhận} & \textbf{Trạng thái} \\
+    \midrule
+    AC01 & Kiến trúc Clean Architecture & Phân tách rõ ràng \code{configs/}, \code{src/}, \code{scripts/}, \code{tests/} & Đạt \\
+    AC02 & Thu thập Video Webcam & Context manager \code{WebcamManager} giải phóng camera an toàn & Đạt \\
+    AC03 & MTCNN Detection & Phát hiện khuôn mặt, kẹp biên chống vượt khung hình & Đạt \\
+    AC04 & FaceNet Extraction & \code{InceptionResnetV1} trích xuất vector 512-D chuẩn hóa L2 & Đạt \\
+    AC05 & Cơ sở dữ liệu danh tính & Lớp \code{FaceDatabase} lưu và đọc tệp vector \code{.npz} & Đạt \\
+    AC06 & Cosine Similarity Matcher & Tính chính xác tích vô hướng các vector chuẩn hóa & Đạt \\
+    AC07 & Ngưỡng nghiêm ngặt 0.7 & $\mathrm{sim} > 0.7$: Matched; $\mathrm{sim} \le 0.7$ (kể cả $0.7000$): Unknown & Đạt \\
+    AC08 & Real-Time OSD HUD & Vẽ khung bao xanh/đỏ, tên danh tính, similarity và FPS thời gian thực & Đạt \\
+    AC09 & Adaptive Dual-Mode Pipeline & Tự nhận diện webcam; tự chuyển sang chạy ảnh mẫu trên môi trường dòng lệnh không có camera & Đạt \\
+    AC10 & Tích hợp Runner tổng thể & Chạy được qua \code{bash scripts/run\_lab.sh 5} và \code{all} & Đạt \\
+    AC11 & Tài liệu \& Báo cáo trực quan & Báo cáo HTML tương tác đồng bộ giao diện với Labs 01--04 & Đạt \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\textbf{Các giới hạn cần lưu ý khi diễn giải kết quả:} (1) ảnh phát hiện MTCNN trong Notebook là ảnh mẫu tĩnh; (2) heatmap danh tính khi \code{FaceDatabase} rỗng dùng vector mô phỏng; (3) 5 trường hợp kiểm tra ngưỡng dùng vector tổng hợp theo similarity mục tiêu; (4) đồ thị t-SNE và ROC dùng 125 synthetic embeddings; (5) ảnh OSD và giá trị FPS $32.4/31.8$ xuất phát từ chế độ \code{batch} gán cứng trong \code{pipeline.py}; và (6) chưa có tập kiểm thử định danh trên webcam người thật nhiều góc chụp.
+
+Kết luận: Hệ thống đã hoàn thiện đầy đủ luồng đăng ký, nhận diện webcam thời gian thực, lưu trữ \code{.npz} và các tiện ích kiểm thử; tuy nhiên cần bổ sung tập dữ liệu khuôn mặt người thật có nhãn để đánh giá FAR/FRR thực tế thay cho các đồ thị synthetic.

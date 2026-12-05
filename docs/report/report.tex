@@ -1,0 +1,191 @@
+\documentclass[11pt,a4paper]{article}
+
+% ==============================================================================
+% UTH Computer Vision Labs 01-05 — Technical Laboratory Report (Flow-based XeLaTeX)
+% Compile: xelatex -interaction=nonstopmode -halt-on-error report.tex (run twice)
+% ==============================================================================
+
+\usepackage{fontspec}
+\usepackage[margin=2.2cm, top=2.4cm, bottom=2.4cm, headheight=15pt]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[section]{placeins}
+\usepackage{hyperref}
+
+\graphicspath{{figures/}}
+
+% Typography & spacing tuned for Vietnamese technical report
+\linespread{1.15}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{2.5em}
+\raggedbottom
+
+% Fonts (DejaVu family when installed; graceful fallback to Liberation family)
+\IfFontExistsTF{DejaVu Serif}{\setmainfont{DejaVu Serif}}{\setmainfont{Liberation Serif}}
+\IfFontExistsTF{DejaVu Sans}{\setsansfont{DejaVu Sans}}{\setsansfont{Liberation Sans}}
+\IfFontExistsTF{DejaVu Sans Mono}{\setmonofont{DejaVu Sans Mono}}{\setmonofont{Liberation Mono}}
+
+% Color palette (matching UTH report theme)
+\definecolor{UTHBlue}{RGB}{23,54,93}
+\definecolor{UTHSlate}{RGB}{100,116,139}
+\definecolor{UTHText}{RGB}{24,34,48}
+\definecolor{CodeBg}{RGB}{246,248,250}
+\definecolor{CodeBorder}{RGB}{216,222,228}
+
+% Vietnamese labels
+\renewcommand{\contentsname}{MỤC LỤC}
+\renewcommand{\listfigurename}{DANH MỤC HÌNH}
+\renewcommand{\listtablename}{DANH MỤC BẢNG}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+
+% Section styling
+\titleformat{\section}
+  {\Large\bfseries\color{UTHBlue}}
+  {\thesection}{0.8em}{}
+\titleformat{\subsection}
+  {\large\bfseries\color{UTHBlue}}
+  {\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{UTHText}}
+  {\thesubsubsection}{0.6em}{}
+
+% Caption styling
+\captionsetup{
+  font=small,
+  labelfont={bf,color=UTHBlue},
+  justification=centering
+}
+
+% Code listing styling
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{CodeBg},
+  frame=single,
+  rulecolor=\color{CodeBorder},
+  breaklines=true,
+  breakatwhitespace=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  aboveskip=8pt,
+  belowskip=8pt
+}
+
+% Header & Footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{UTHSlate}Computer Vision Laboratory Report -- Labs 1--5}
+\fancyhead[R]{\small\color{UTHSlate}UTH -- Group 4}
+\fancyfoot[L]{\small\color{UTHSlate}BÁO CÁO THỰC HÀNH \textbullet\ LAB 1--5}
+\fancyfoot[R]{\small\color{UTHBlue}\textbf{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% Helper command for inline code (allows clean breaks after underscores)
+\let\origunderscore\_
+\renewcommand{\_}{\origunderscore\hspace{0pt}}
+\newcommand{\code}[1]{{\small\texttt{#1}}}
+\pdfstringdefDisableCommands{\def\code#1{#1}}
+
+% Hyperref setup
+\hypersetup{
+  colorlinks=true,
+  linkcolor=UTHBlue,
+  urlcolor=UTHBlue,
+  citecolor=UTHBlue,
+  pdftitle={Computer Vision Laboratory Report - Labs 01-05 (Group 4)},
+  pdfauthor={Group 4 - Ho Chi Minh City University of Transport}
+}
+
+\begin{document}
+
+% ==============================================================================
+% COVER PAGE
+% ==============================================================================
+\begin{titlepage}
+  \hypersetup{pageanchor=false}
+  \centering
+  \vspace*{0.6cm}
+  {\sffamily\Large\bfseries\color{UTHText} HO CHI MINH CITY UNIVERSITY OF TRANSPORT\par}
+  \vspace{0.3cm}
+  \includegraphics[width=2.8cm]{figure_p01_03.jpeg}\par
+  \vspace{0.8cm}
+  {\sffamily\large\bfseries\color{UTHBlue} MÔN HỌC: XỬ LÝ ẢNH VÀ THỊ GIÁC MÁY TÍNH\par}
+  \vspace{0.3cm}
+  {\normalsize\color{UTHText} Giảng viên hướng dẫn: \textbf{TS. Nguyễn Thị Khánh Tiên}\par}
+  \vspace{1.0cm}
+  {\sffamily\Large\bfseries\color{UTHText} TOPIC: LABORATORY REPORT\par}
+  \vspace{0.25cm}
+  {\sffamily\LARGE\bfseries\color{UTHBlue} COMPUTER VISION LABS 01--05\par}
+  \vspace{1.0cm}
+  {\sffamily\Large\bfseries\color{UTHText} GROUP 4\par}
+  \vspace{0.5cm}
+
+  \begin{tabular}{cllcc}
+    \toprule
+    \textbf{No.} & \textbf{Student ID} & \textbf{Full Name} & \textbf{Class} & \textbf{Contribution} \\
+    \midrule
+    1 & 079204034414 & Lê Hoàng Tuấn & DA & 16.67\% \\
+    2 & 064206001079 & Nguyễn Trần Việt Nhật & DA & 16.67\% \\
+    3 & 075306005389 & Trần Thị Hạnh Nguyên & DA & 16.67\% \\
+    4 & 075206020430 & Lý Phúc Lâm & DA & 16.67\% \\
+    5 & 075206037500 & Nguyễn Anh Khôi & DA & 16.66\% \\
+    6 & 089206000860 & Thái Anh Lạc & DA & 16.66\% \\
+    \midrule
+    \multicolumn{4}{r}{\textbf{Total}} & \textbf{100.00\%} \\
+    \bottomrule
+  \end{tabular}
+
+  \vfill
+  {\normalsize\color{UTHText} Ho Chi Minh City, November 2026\par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+
+% ==============================================================================
+% FRONT MATTER (TOC, LOF, LOT)
+% ==============================================================================
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+
+% ==============================================================================
+% MAIN BODY
+% ==============================================================================
+\pagenumbering{arabic}
+
+\input{sections/00_executive_summary}
+\clearpage
+\input{sections/01_lab1}
+\clearpage
+\input{sections/02_lab2}
+\clearpage
+\input{sections/03_lab3}
+\clearpage
+\input{sections/04_lab4}
+\clearpage
+\input{sections/05_lab5}
+\clearpage
+\input{sections/06_conclusion}
+\clearpage
+\input{sections/07_appendices}
+
+\end{document}

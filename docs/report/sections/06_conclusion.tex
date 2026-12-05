@@ -1,0 +1,29 @@
+\section{Kết luận chung}
+
+Năm bài thực hành tạo thành một lộ trình hoàn chỉnh từ xử lý ảnh số cơ bản đến trích xuất đặc trưng đa phân giải và nhận diện khuôn mặt bằng học sâu:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Lab 1} hoàn thành các thao tác nền tảng với ảnh: nạp/lưu đa định dạng, quản lý kênh màu BGR/RGB/HSV/Lab, cắt xén ROI theo quy ước XYXY, Resize và vẽ chú thích trên bản sao.
+  \item \textbf{Lab 2} mở rộng từ toán tử điểm ảnh sang tích chập vùng lân cận, làm rõ vai trò tổng hệ số kernel ($\Sigma K$), đối sánh Mean/Gaussian/Sharpen, đạo hàm bậc nhất--bậc hai (Sobel, Prewitt, Laplacian) và lọc phi tuyến (Median, Bilateral).
+  \item \textbf{Lab 3} triển khai sâu Canny Edge Detector 5 giai đoạn, tinh chỉnh $\sigma$ và ngưỡng kép, lựa chọn tiền xử lý phù hợp cho ảnh nhiễu/tương phản thấp/texture dày, đồng thời kết nối biên vào phân đoạn hình thái học và nhận dạng đường tròn Hough.
+  \item \textbf{Lab 4} chuyển sang biểu diễn và so sánh tương đồng ảnh bằng 2D DWT và Wavelet Hash 192 bit, thiết lập quy trình chọn ngưỡng tách biệt Calibration/Evaluation ($\tau=18$, đạt $80/81$ cặp Evaluation, $\mathrm{F1}=0.9910$, $\mathrm{AUC}=1.000$), đối sánh với aHash/dHash/pHash và truy hồi Top-$k$.
+  \item \textbf{Lab 5} tích hợp MTCNN và FaceNet (\code{InceptionResnetV1}, embedding 512 chiều chuẩn hóa L2) với ngưỡng Cosine Similarity $> 0.7$, hoàn thiện hai luồng đăng ký ngoại tuyến và nhận diện webcam thời gian thực kèm cơ chế fallback an toàn.
+\end{itemize}
+
+Về mặt kỹ thuật phần mềm, toàn bộ dự án đã được chuẩn hóa theo kiến trúc \textbf{Ponytail Zero-Bloat}: loại bỏ mã dư thừa, tập trung tiện ích dùng chung vào \code{src/common/}, tách biệt rạch ròi từng pipeline trong \code{src/labs/}, quản lý tham số qua YAML trong \code{configs/}, tự động hóa qua \code{scripts/}, và bảo chứng chất lượng bằng \textbf{148/148 kiểm thử đạt yêu cầu} trên 22 tệp kiểm thử (Ruff chỉ còn 2 cảnh báo nhỏ B007 tại \code{lab02\_filters/visuals.py}). Các giới hạn về dữ liệu mẫu, thiếu nhãn chuẩn (Ground Truth) cho bài toán biên/phân đoạn ở Lab 3 và tính chất minh họa tổng hợp của các biểu đồ Lab 5 đều được phân tách minh bạch để đảm bảo tính trung thực khoa học.
+
+\clearpage
+\section*{Tài liệu tham khảo và Chuẩn kỹ thuật}
+\addcontentsline{toc}{section}{Tài liệu tham khảo và Chuẩn kỹ thuật}
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{ITU-R Recommendation BT.601:} Chuẩn mã hóa truyền hình số và công thức chuyển đổi độ chói Grayscale ($Y = 0.299R + 0.587G + 0.114B$).
+  \item \textbf{CIE 1976 ($L^*a^*b^*$):} Không gian màu đồng nhất theo cảm nhận thị giác của Ủy ban Chiếu sáng Quốc tế.
+  \item \textbf{Smith, A. R. (1978):} \textit{Color gamut transform pairs} (Mô hình hình nón lục giác HSV), ACM SIGGRAPH Computer Graphics.
+  \item \textbf{Gonzalez, R. C., \& Woods, R. E. (2018):} \textit{Digital Image Processing} (4th ed.), Pearson -- Toán tử điểm ảnh, tích chập, lọc tần số và hình thái học.
+  \item \textbf{Canny, J. (1986):} \textit{A Computational Approach to Edge Detection}, IEEE Transactions on Pattern Analysis and Machine Intelligence (PAMI), 8(6), 679--698.
+  \item \textbf{Mallat, S. G. (1989):} \textit{A Theory for Multiresolution Signal Decomposition: The Wavelet Representation}, IEEE TPAMI, 11(7), 674--693; thư viện \textbf{PyWavelets} (Lee et al., 2019).
+  \item \textbf{Zhang, K., Zhang, Z., Li, Z., \& Qiao, Y. (2016):} \textit{Joint Face Detection and Alignment Using Multitask Cascaded Convolutional Networks (MTCNN)}, IEEE Signal Processing Letters, 23(10).
+  \item \textbf{Schroff, F., Kalenichenko, D., \& Philbin, J. (2015):} \textit{FaceNet: A Unified Embedding for Face Recognition and Clustering}, IEEE CVPR, pp. 815--823.
+  \item \textbf{Tài liệu thư viện mã nguồn mở:} OpenCV (\code{cv2}), Pillow (\code{PIL}), scikit-image, SciPy, PyTorch và \code{facenet-pytorch}.
+\end{enumerate}

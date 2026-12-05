@@ -1,0 +1,274 @@
+\section{Lab 1: Xử lý ảnh cơ bản với OpenCV và Pillow}
+
+Năm bài thực hành tạo thành tiến trình từ xử lý ảnh cơ bản đến trích xuất và đối sánh đặc trưng. Lab 1 giúp kiểm soát biểu diễn và hình học ảnh trước khi đi vào lọc, phát hiện biên, Wavelet Hash và nhận diện khuôn mặt.
+
+\subsection{Mục tiêu và phạm vi thực hành}
+
+Mục tiêu của bài thực hành là làm quen với quy trình xử lý ảnh số trên Python, đồng thời hiểu cách biểu diễn ảnh trong các thư viện phổ biến. Năm yêu cầu của đề bài được triển khai theo trình tự từ nhập dữ liệu đến trực quan hóa kết quả: (1) cài đặt môi trường; (2) đọc, hiển thị và lưu ảnh; (3) chuyển đổi không gian màu; (4) cắt xén (ROI) và thay đổi kích thước (Resize); (5) vẽ hình cơ bản và thêm văn bản chú thích.
+
+\subsection{Môi trường và luồng thực thi}
+
+\begin{table}[H]
+  \centering
+  \caption{Môi trường thực thi và thư viện sử dụng trong Lab 1}
+  \label{tab:lab1_env}
+  \begin{tabularx}{\textwidth}{l X}
+    \toprule
+    \textbf{Thành phần} & \textbf{Phiên bản / vai trò} \\
+    \midrule
+    Python & 3.14.7 -- ngôn ngữ thực thi \\
+    OpenCV & 5.0.0 -- đọc, chuyển đổi và biến đổi ảnh \\
+    Pillow & 12.3.0 -- đọc ảnh, thao tác hình học PIL và kiểm tra metadata \\
+    NumPy & 2.5.3 -- biểu diễn ảnh dưới dạng mảng đa chiều \\
+    Matplotlib & Hiển thị và so sánh các kết quả trực quan trong Notebook \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Trong kiến trúc \code{src/labs/lab01\_basics/}, mã nguồn được tách thành 6 module chính: \code{color.py}, \code{drawing.py}, \code{geometry.py}, \code{io.py}, \code{visuals.py} và \code{pipeline.py} (chạy tự động qua \code{run\_lab01()}). Trong đó, \code{color.py} và \code{io.py} đóng vai trò facade tái xuất (re-export) các hàm lõi từ \code{src/common/color.py} và \code{src/common/io.py} để đảm bảo Single Source of Truth.
+
+\textbf{Luồng thực hiện:} Ảnh đầu vào $\rightarrow$ Kiểm tra môi trường $\rightarrow$ Đọc ảnh và xử lý BGR/RGB $\rightarrow$ Chuyển đổi không gian màu $\rightarrow$ Cắt ROI và Resize $\rightarrow$ Vẽ hình và chú thích $\rightarrow$ Kiểm tra, lưu và trình bày kết quả.
+
+\begin{table}[H]
+  \centering
+  \caption{Lộ trình 6 bước thực hiện và ánh xạ module nguồn trong Lab 1}
+  \label{tab:lab1_roadmap}
+  {\small
+  \begin{tabularx}{\textwidth}{c l >{\raggedright\arraybackslash}p{4.6cm} X}
+    \toprule
+    \textbf{Bước} & \textbf{Nhóm thao tác} & \textbf{Module nguồn} & \textbf{Đầu ra chính} \\
+    \midrule
+    1 & Khởi tạo \& kiểm tra môi trường & \code{lab\_01.ipynb} / \code{pipeline.py} & Phiên bản OpenCV, Pillow, NumPy \\
+    2 & Đọc, chuyển kênh \& lưu đa định dạng & \code{io.py}, \code{color.py} & \code{.png}, \code{.bmp}, \code{.jpg} (Q95) \\
+    3 & Chuyển đổi không gian màu & \code{color.py}, \code{visuals.py} & Grayscale, HSV, CIE L*a*b* \\
+    4 & Cắt ROI (XYXY) \& Resize & \code{geometry.py} & ROI $400\times 267$; Resize $0.5\times, 1.5\times, 400\times 300$ \\
+    5 & Vẽ hình \& chèn nhãn văn bản & \code{drawing.py} & Ảnh chú thích trên bản sao \\
+    6 & Kiểm thử \& tổng hợp kết quả & \code{tests/test\_transforms.py} & 10/10 kiểm thử chính (cùng 8 kiểm thử atomic/dữ liệu) \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{workflow_lab01.png}
+  \caption{Sơ đồ luồng xử lý tổng thể 5 giai đoạn của Lab 1.}
+  \label{fig:lab1_workflow}
+\end{figure}
+
+\begin{lstlisting}[language=Python]
+from src.labs.lab01_basics import color, drawing, geometry, io, visuals
+\end{lstlisting}
+
+\subsection{Đọc, hiển thị và lưu ảnh đa định dạng}
+
+Ảnh mẫu trong lần chạy Notebook là ảnh giao thông kích thước $800 \times 533$ (ghi nhận với tên \code{sample\_traffic.jpg} trong báo cáo HTML và \code{image-2.jpg} trong Notebook Lab 1; lưu ý trong Lab 2 tệp \code{image-2.jpg} có kích thước $1920 \times 1080$). Ảnh được nạp đồng thời bằng OpenCV và Pillow để so sánh cách hai thư viện tổ chức dữ liệu. Với OpenCV, hàm đọc ảnh trả về mảng NumPy có thứ tự chiều $(H, W, C)$; với Pillow, ảnh được biểu diễn bằng đối tượng \code{PIL.Image.Image} và thuộc tính \code{size} trả về $(W, H)$.
+
+\begin{table}[H]
+  \centering
+  \caption{So sánh biểu diễn ảnh giữa OpenCV và Pillow trong Lab 1}
+  \label{tab:lab1_ocv_pil}
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Thuộc tính} & \textbf{OpenCV} & \textbf{Pillow} \\
+    \midrule
+    Kiểu dữ liệu & \code{numpy.ndarray} & \code{PIL.Image.Image} \\
+    Kích thước & \code{(533, 800, 3)} & \code{(800, 533)} \\
+    Thứ tự kênh & BGR & RGB \\
+    Kiểu dữ liệu pixel & \code{uint8} & Mode \code{RGB} \\
+    Giá trị min/max & \code{0 / 247} & Không áp dụng trong metadata hiển thị \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p09_13.jpeg}
+  \caption{So sánh ảnh BGR hiển thị trực tiếp trên Matplotlib và ảnh đã chuyển sang RGB.}
+  \label{fig:lab1_bgr_rgb}
+\end{figure}
+
+Khi truyền trực tiếp mảng BGR của OpenCV vào Matplotlib, hai kênh đỏ và xanh dương bị hiểu ngược vị trí, dẫn đến sai màu so với ảnh gốc. Notebook khắc phục bằng phép chuyển đổi:
+\begin{lstlisting}[language=Python]
+img_rgb = color.bgr_to_rgb(img_bgr)
+\end{lstlisting}
+
+Ngoài ra, module \code{io.py} còn cung cấp \code{convert\_image\_format()} và \code{get\_image\_properties()} để chuyển đổi định dạng và đọc metadata (shape, dtype, kích thước file). Dung lượng các file đầu ra được ghi nhận: JPEG gốc \code{81.17 KB}; PNG \code{643.72 KB}; BMP \code{1,249.27 KB}; JPEG chất lượng 95 là \code{118.98 KB}. Lưu ý về đường dẫn lưu artifact: Notebook (\code{lab\_01.ipynb}) ghi các file \code{output.png}, \code{output.bmp}, \code{output\_q95.jpg} vào \code{experiments/predictions/lab01/converted/}, trong khi pipeline tự động (\code{pipeline.py}) xuất \textbf{11 artifacts} gồm \code{sample.png}, \code{sample.bmp}, \code{sample\_copy.jpg} cùng các thư mục \code{color\_spaces/}, \code{transformed/} và \code{annotations/} (các bản HTML/Markdown cũ ghi 14 artifacts do tính cả thư mục \code{spatial/} từ phiên bản trước refactor).
+
+\subsection{Chuyển đổi không gian màu}
+
+Trong bài thực hành, ảnh BGR ban đầu được chuyển đổi sang Grayscale, HSV và CIE L*a*b* (đồng thời \code{color.py} hỗ trợ đầy đủ \code{rgb\_to\_bgr}, \code{pil\_to\_grayscale}, \code{pil\_to\_hsv}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p10_06.jpeg}
+  \caption{Kết quả chuyển đổi ảnh gốc RGB sang Grayscale, HSV và CIE L*a*b*.}
+  \label{fig:lab1_colorspaces}
+\end{figure}
+
+\subsubsection{Grayscale}
+Ảnh mức xám chuyển thông tin từ ba kênh màu sang một ma trận độ sáng theo chuẩn Rec. 601:
+\[
+Y = 0.299R + 0.587G + 0.114B
+\]
+Kích thước dữ liệu chuyển từ \code{(533, 800, 3)} sang \code{(533, 800)} (giảm \textbf{66.7\%} dung lượng bộ nhớ kênh màu), phù hợp với các phép toán tập trung vào cường độ sáng hoặc cấu trúc biên.
+
+\subsubsection{Không gian màu CIE L*a*b*}
+Trong CIE L*a*b*, $L^*$ biểu diễn độ sáng; $a^*$ biểu diễn trục xanh lá -- đỏ; $b^*$ biểu diễn trục xanh dương -- vàng. Không gian màu này được thiết kế để các khác biệt màu gần hơn với cảm nhận thị giác (ví dụ tính khoảng cách $\Delta E$).
+
+\subsubsection{Phân tích riêng các kênh HSV}
+HSV tách thông tin màu thành Hue ($H$ -- sắc độ), Saturation ($S$ -- độ bão hòa) và Value ($V$ -- cường độ sáng). Trong biểu diễn 8-bit của OpenCV, $H \in [0, 179]$, còn $S, V \in [0, 255]$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p11_06.jpeg}
+  \caption{Trực quan hóa riêng ba kênh H, S và V của ảnh mẫu.}
+  \label{fig:lab1_hsv}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Dải giá trị và ý nghĩa các kênh trong không gian màu HSV (OpenCV 8-bit)}
+  \label{tab:lab1_hsv}
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Kênh} & \textbf{Dải giá trị OpenCV} & \textbf{Thông tin thể hiện} \\
+    \midrule
+    H -- Hue & 0 đến 179 & Vị trí sắc độ trên vòng màu \\
+    S -- Saturation & 0 đến 255 & Mức độ bão hòa / thuần khiết màu \\
+    V -- Value & 0 đến 255 & Cường độ sáng của điểm ảnh \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Cắt xén vùng quan tâm (ROI)}
+
+Ảnh được lưu dưới dạng mảng $[H, W, C]$, do đó việc lấy vùng quan tâm (Region of Interest) được thực hiện bằng slicing theo trục $y$ trước rồi đến trục $x$ (cơ chế view zero-copy của NumPy, tốc độ xử lý $\sim 0\text{ ms}$). Tọa độ ROI tuân theo quy ước XYXY: $[x_1, y_1, x_2, y_2]$ (tức \code{img[y1:y2, x1:x2]}). Ngoài hàm OpenCV/NumPy \code{geometry.crop\_roi()}, module \code{geometry.py} còn cung cấp \code{crop\_roi\_pil()} cho đối tượng Pillow Image.
+
+\begin{lstlisting}[language=Python]
+img_roi = geometry.crop_roi(img_bgr, x1, y1, x2, y2)
+\end{lstlisting}
+
+\begin{table}[H]
+  \centering
+  \caption{Thông số cắt xén ROI trong Lab 1}
+  \label{tab:lab1_roi}
+  \begin{tabular}{ll}
+    \toprule
+    \textbf{Thông số} & \textbf{Giá trị} \\
+    \midrule
+    Ảnh gốc & $800 \times 533$ pixels \\
+    Tọa độ ROI & $x_1 = 200,\; y_1 = 186,\; x_2 = 600,\; y_2 = 453$ \\
+    Kích thước ROI & $400 \times 267$ pixels \\
+    Kích thước mảng NumPy & \code{(267, 400, 3)} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figure_p12_12.jpeg}
+  \caption{Vùng quan tâm được trích xuất từ ảnh đầu vào theo tọa độ XYXY.}
+  \label{fig:lab1_roi}
+\end{figure}
+
+\subsection{Thay đổi kích thước ảnh (Resize)}
+
+Notebook thực hiện hai phép Resize theo hệ số tỷ lệ và một phép Resize về kích thước cố định. Bên cạnh các hàm OpenCV (\code{resize\_by\_scale}, \code{resize\_by\_dimensions}), \code{geometry.py} còn cung cấp bộ hàm tương ứng cho Pillow là \code{resize\_pil\_by\_scale()} và \code{resize\_pil\_by\_dimensions()}.
+
+\begin{table}[H]
+  \centering
+  \caption{Kết quả các phép Resize trong Lab 1}
+  \label{tab:lab1_resize}
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Phép biến đổi} & \textbf{Kích thước kết quả} & \textbf{Mục đích} \\
+    \midrule
+    Scale 0.5x & $400 \times 266$ & Thu nhỏ một nửa \\
+    Scale 1.5x & $1200 \times 800$ & Phóng to theo tỷ lệ \\
+    Fixed size & $400 \times 300$ & Chuẩn hóa về kích thước chỉ định \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p13_09.jpeg}
+  \caption{So sánh ảnh gốc, ảnh thu nhỏ 0.5x và ảnh Resize về $400 \times 300$.}
+  \label{fig:lab1_resize}
+\end{figure}
+
+\textbf{Lưu ý kỹ thuật về nội suy và làm tròn:} Tài liệu mô tả khuyến nghị dùng \code{INTER\_AREA} khi thu nhỏ và \code{INTER\_CUBIC} khi phóng to; tuy nhiên, trong mã nguồn hiện tại (\code{src/labs/lab01\_basics/geometry.py}), tham số mặc định của \code{resize\_by\_scale()} và \code{resize\_by\_dimensions()} là \code{cv2.INTER\_LINEAR}, và Notebook \code{lab\_01.ipynb} gọi hàm mà không ghi đè tham số \code{interpolation}. Về kích thước, chiều cao $533 \times 0.5 = 266.5$ được OpenCV/int cắt phần nguyên thành $266$ pixels ($400 \times 266$), khác với con số $267$ ghi trong bản nháp Markdown cũ.
+
+\subsection{Vẽ hình cơ bản và chèn văn bản chú thích}
+
+Các phép vẽ được thực hiện trên một bản sao của ảnh gốc để giữ nguyên dữ liệu đầu vào.
+
+\begin{table}[H]
+  \centering
+  \caption{Các thành phần chú thích được vẽ trong Lab 1}
+  \label{tab:lab1_drawing}
+  \begin{tabularx}{\textwidth}{l X X}
+    \toprule
+    \textbf{Thành phần} & \textbf{Thiết lập thực tế} & \textbf{Ý nghĩa} \\
+    \midrule
+    Line & Màu xanh lá BGR \code{(0, 255, 0)}, dày 3 px & Đường dẫn hướng ở phần dưới ảnh \\
+    Rectangle & Màu đỏ BGR \code{(0, 0, 255)}, dày 3 px & Đánh dấu vùng ROI \\
+    Circle & Tâm $(400, 319)$, vòng tròn ngoài màu cam BGR \code{(0, 165, 255)} bán kính 20 px; chấm đỏ đặc bên trong bán kính 4 px (\code{thickness=-1}) & Đánh dấu tâm vùng ROI \\
+    Text & ``Vehicle ROI: 98.5\%''; ``UTH AI \& Computer Vision Lab 1'' (khử răng cưa \code{cv2.LINE\_AA}) & Thêm nhãn mô tả minh họa lên ảnh \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p14_13.jpeg}
+  \caption{Ảnh sau khi vẽ đường dẫn hướng, bounding box, centroid và nhãn văn bản.}
+  \label{fig:lab1_drawing}
+\end{figure}
+
+\textbf{Lưu ý khi đọc kết quả:} Chuỗi \code{"Vehicle ROI: 98.5\%"} là văn bản minh họa được chèn trực tiếp lên ảnh, không phải điểm tin cậy từ mô hình dự đoán. Ngoài ra, Notebook đặt bán kính vòng tròn ngoài là $20$ px (báo cáo Markdown cũ ghi $25$ px).
+
+\subsection{Kiểm thử chất lượng, đồng bộ mã nguồn và thảo luận}
+
+\begin{table}[H]
+  \centering
+  \caption{Tổng hợp kiểm thử và kiểm toán mã nguồn Lab 1}
+  \label{tab:lab1_qa}
+  {\small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.5cm} l X}
+    \toprule
+    \textbf{Hạng mục} & \textbf{Trạng thái} & \textbf{Chi tiết kiểm chứng trong repository} \\
+    \midrule
+    \code{tests/test\_transforms.py} & Đạt (10/10) & 2 smoke ($\sim 0.05\text{s}$) + 8 unit tests ($\sim 0.22\text{s}$) cho màu sắc, ROI, Resize, vẽ hình, Pillow APIs. \\
+    \code{tests/test\_lab01\_atomic.py} & Đạt (4/4) & Kiểm thử cấu trúc atomic module của \code{lab01\_basics}. \\
+    \code{tests/test\_common\_io\_color.py} & Đạt (2/2) & Kiểm thử các hàm nền tảng \code{io.py} và \code{color.py} trong \code{src/common/}. \\
+    \code{tests/test\_data.py} & Đạt (4/4) & Kiểm thử dữ liệu ảnh mẫu và hợp đồng đọc dữ liệu. \\
+    Ruff linter & Đạt (0 cảnh báo) & Toàn bộ module Lab 1 đạt chuẩn định dạng và chú thích kiểu PEP 484. \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\textbf{Nhận xét kỹ thuật chính:}
+\begin{itemize}[leftmargin=1.5em]
+  \item Quản lý kênh màu BGR/RGB là bắt buộc khi kết hợp OpenCV với Matplotlib; tách kênh HSV hữu ích cho phân đoạn màu (H, S) và tách riêng độ sáng (V).
+  \item Cắt xén ROI giới hạn vùng xử lý trước khi phân tích đối tượng, lưu ý thứ tự slicing NumPy \code{[y1:y2, x1:x2]} so với tọa độ XYXY \code{[x1, y1, x2, y2]}.
+  \item Luôn kiểm tra \code{shape} thực tế sau Resize thay vì suy diễn thuần túy từ hệ số tỷ lệ, và vẽ chú thích trên bản sao để bảo toàn ảnh gốc.
+\end{itemize}
+
+\textbf{Lưu ý đồng bộ Notebook vs \code{src/}:} Khi đối chiếu trực tiếp \code{notebooks/labs/lab\_01.ipynb} với gói \code{src/labs/lab01\_basics/} sau khi refactor, phát hiện 3 lời gọi API cũ trong Notebook chưa được cập nhật theo module mới: (1) \code{visuals.plot\_bgr\_vs\_rgb()} (module hiện dùng \code{plot\_side\_by\_side()}), (2) \code{color.split\_channels()} (không có trong \code{color.py}), và (3) \code{drawing.draw\_text(..., scale=0.75, bg\_color=...)} (hàm mới nhận \code{font\_scale} và không có \code{bg\_color}). Pipeline chuẩn \code{src/labs/lab01\_basics/pipeline.py} đã sử dụng đúng các API mới.
+
+\begin{table}[H]
+  \centering
+  \caption{Đối chiếu vai trò OpenCV và Pillow trong toàn bộ Lab 1}
+  \label{tab:lab1_compare}
+  \begin{tabularx}{\textwidth}{l X X}
+    \toprule
+    \textbf{Tiêu chí} & \textbf{OpenCV} & \textbf{Pillow} \\
+    \midrule
+    Biểu diễn ảnh & \code{numpy.ndarray} & \code{PIL.Image.Image} \\
+    Thứ tự màu mặc định & BGR & RGB \\
+    Kích thước & $(H, W, C)$ & $(W, H)$ \\
+    Thế mạnh trong bài thực hành & Biến đổi màu, ROI, Resize, vẽ chú thích & Đọc/chuyển đổi định dạng ảnh và thao tác hình học PIL \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

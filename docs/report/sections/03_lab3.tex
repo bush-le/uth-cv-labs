@@ -1,0 +1,327 @@
+\section{Lab 3: Canny Edge Detector}
+
+\subsection{Mục tiêu và phạm vi thực hành}
+
+Lab 3 tập trung vào phát hiện biên bằng thuật toán Canny và cách sử dụng bản đồ biên trong hai tác vụ tiếp theo: tạo mask phân đoạn và phát hiện cấu trúc hình học. Bài thực hành lần lượt so sánh OpenCV với scikit-image, khảo sát ảnh hưởng của $\sigma$ và cặp ngưỡng, đánh giá tiền xử lý trên ảnh có nhiễu, tương phản thấp và nhiều texture, sau đó áp dụng hình thái học và Hough Circle Transform trên ảnh đồng xu.
+\begin{itemize}[leftmargin=1.5em]
+  \item Giải thích năm giai đoạn chính của Canny: Gaussian smoothing, gradient, non-maximum suppression, double thresholding và hysteresis.
+  \item Nắm vững vai trò của $\sigma$, $T_{\mathrm{low}}$ và $T_{\mathrm{high}}$; quan sát sự đánh đổi giữa giữ chi tiết, tính liên tục và loại bỏ biên yếu.
+  \item Thực hiện Canny bằng \code{cv2.Canny} và \code{skimage.feature.canny}, đồng thời đọc đúng khác biệt về kiểu dữ liệu và thang ngưỡng.
+  \item Kết hợp biên với closing, \code{binary\_fill\_holes} để tạo mask; dùng \code{HoughCircles} để tìm các hình tròn gần đồng xu.
+\end{itemize}
+
+\subsection{Môi trường, dữ liệu, cấu hình YAML và khả năng tái lập}
+
+Môi trường thực thi gồm Python 3.13.15, OpenCV 5.0.0, NumPy 2.5.3, SciPy 1.18.1 và scikit-image 0.26.0 (chạy trên CPU). Toàn bộ siêu tham số thực nghiệm được quản lý tập trung qua file \code{configs/experiment/lab03\_canny.yaml}.
+
+\begin{table}[H]
+  \centering
+  \caption{Dữ liệu và thiết lập tham chiếu trong Lab 3}
+  \label{tab:lab3_env}
+  \begin{tabularx}{\textwidth}{l X}
+    \toprule
+    \textbf{Hạng mục} & \textbf{Thiết lập được ghi nhận} \\
+    \midrule
+    Ảnh \code{camera} & $512 \times 512$, grayscale \code{uint8} (\code{skimage.data}); dùng cho YC1, YC2 và khảo sát ảnh khó. \\
+    Ảnh \code{brick} & $512 \times 512$; dùng để quan sát tác động lên texture và đường ron. \\
+    Ảnh \code{coins} & $303 \times 384$; dùng riêng cho phân đoạn (YC4.1) và phát hiện hình tròn (YC4.2). \\
+    Cấu hình tham chiếu & $\sigma = 1$; $T_{\mathrm{low}}/T_{\mathrm{high}} = 50/150$; Gaussian $7\times 7$; seed nhiễu $= 42$. \\
+    Thiết lập xử lý & \code{L2gradient=True} được bật nhất quán trong cả YC1 (\code{lab\_03.ipynb}) và YC2--YC4.1 (lưu ý: văn bản HTML/Markdown cũ ghi YC1 giữ mặc định \code{L2gradient=False}). \\
+    Cấu hình YAML & \code{configs/experiment/lab03\_canny.yaml} (\code{clahe\_clip\_limit: 3.0} trong YAML, còn Notebook gán cứng \code{2.0}; các nhánh \code{preprocessing}, \code{region\_segmentation}, \code{top\_hat\_detection} trong YAML hiện không được Notebook sử dụng). \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Lưu ý: cấu hình $50/150$ là mốc tham chiếu của bài thực hành (không phải ngưỡng mặc định của OpenCV), và số lượng điểm biên chỉ dùng để mô tả xu hướng khi chưa có nhãn Ground Truth.
+
+\subsection{Cơ sở thuật toán Canny}
+
+Canny là một pipeline năm giai đoạn nhằm giảm nhiễu, tìm cực đại gradient cục bộ, làm mỏng ứng viên biên và lọc theo liên thông:
+
+\begin{table}[H]
+  \centering
+  \caption{Năm giai đoạn của thuật toán Canny Edge Detector}
+  \label{tab:lab3_stages}
+  \begin{tabularx}{\textwidth}{l X}
+    \toprule
+    \textbf{Giai đoạn} & \textbf{Cơ chế và ý nghĩa} \\
+    \midrule
+    1. Gaussian smoothing & Làm mịn ảnh bằng kernel Gaussian 2D để giảm nhiễu tần số cao trước khi tính đạo hàm. $\sigma$ lớn làm mịn mạnh hơn nhưng có thể xóa biên mảnh. \\
+    2. Gradient & Tính $G_x, G_y$ bằng đạo hàm bậc nhất (Sobel). Độ lớn $G = \sqrt{G_x^2 + G_y^2}$; hướng $\theta = \mathrm{atan2}(G_y, G_x)$. \\
+    3. Non-maximum suppression & Rời rạc hướng gradient về $0^\circ, 45^\circ, 90^\circ, 135^\circ$; chỉ giữ cực đại cục bộ so với hai điểm lân cận theo hướng đó (ví dụ dãy $20, 80, 35 \rightarrow$ chỉ giữ $80$). \\
+    4. Double thresholding & Chia điểm thành strong edge ($G \ge T_{\mathrm{high}}$), weak edge ($T_{\mathrm{low}} \le G < T_{\mathrm{high}}$) và non-edge ($G < T_{\mathrm{low}}$). \\
+    5. Hysteresis & Duyệt liên thông 8-láng giềng; giữ weak edge nếu kết nối với strong edge, loại weak edge cô lập. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Ngoài các wrapper thư viện, mã nguồn \code{src/labs/lab03\_canny/canny\_core.py} còn cài đặt đầy đủ 5 bước trên bằng NumPy/SciPy vector hóa qua hàm \code{custom\_canny\_pipeline()}.
+
+\subsection{Vai trò của sigma và ngưỡng kép}
+
+Trong notebook, bán kính cửa sổ Gaussian được chọn theo \code{ceil(3$\sigma$)}, nên kích thước kernel là số lẻ gần $6\sigma + 1$. Tỷ lệ $T_{\mathrm{high}} : T_{\mathrm{low}}$ khoảng $2:1$ hoặc $3:1$ thường được dùng làm mốc thử.
+
+\begin{table}[H]
+  \centering
+  \caption{Ảnh hưởng của $\sigma$, $T_{\mathrm{low}}$ và $T_{\mathrm{high}}$}
+  \label{tab:lab3_params}
+  \begin{tabularx}{\textwidth}{l X X}
+    \toprule
+    \textbf{Tham số} & \textbf{Tác động khi giảm} & \textbf{Tác động khi tăng} \\
+    \midrule
+    $\sigma$ & Giữ texture và chi tiết nhỏ; nhạy nhiễu hơn. & Làm mịn mạnh; giảm nhiễu nhưng có thể mất biên mảnh. \\
+    $T_{\mathrm{low}}$ & Nhiều weak edge được đưa vào vùng ứng viên. & Ít cạnh yếu hơn được xem xét. \\
+    $T_{\mathrm{high}}$ & Dễ có thêm strong edge làm điểm neo. & Chỉ các gradient mạnh mới trở thành strong edge. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{YC1 -- Thực hiện Canny bằng hai thư viện}
+
+OpenCV nhận ảnh \code{uint8} và ngưỡng theo thang $[0, 255]$; scikit-image nhận ảnh float $[0, 1]$ (ngưỡng chia $255$) và trả về mask \code{bool}. Ngoài Canny, \code{canny\_wrappers.py} còn cung cấp \code{run\_sobel()} và \code{run\_laplacian()} để đối chiếu.
+
+\begin{lstlisting}[language=Python]
+edges_cv = canny_wrappers.run_opencv_canny(
+    img, low, high, aperture_size=aperture, l2_gradient=l2_gradient
+)
+edges_sk = canny_wrappers.run_skimage_canny(
+    img, sigma=sigma, low_threshold=low / 255.0, high_threshold=high / 255.0
+)
+\end{lstlisting}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p28_04.png}
+  \caption{So sánh kết quả phát hiện biên của OpenCV Canny và scikit-image Canny trên ảnh \code{camera}.}
+  \label{fig:lab3_yc1}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{So sánh OpenCV Canny và scikit-image Canny trong YC1}
+  \label{tab:lab3_yc1}
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Tiêu chí} & \textbf{OpenCV} & \textbf{scikit-image} \\
+    \midrule
+    Hàm gọi & \code{cv2.Canny} / wrapper & \code{skimage.feature.canny} / wrapper \\
+    Dữ liệu vào & Ảnh grayscale \code{uint8} & Ảnh float chuẩn hóa $[0, 1]$ \\
+    Kiểu đầu ra & \code{uint8} ($0$ hoặc $255$) & \code{bool} (\code{True}/\code{False}) \\
+    Số pixel biên & \textbf{30.980} & \textbf{7.554} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{YC2 -- Khảo sát sigma và cặp ngưỡng}
+
+\subsubsection{Ảnh hưởng của sigma}
+Giữ cặp ngưỡng $50/150$ và thay $\sigma \in \{0.5, 1.0, 2.0, 3.5\}$, số pixel biên giảm đơn điệu từ $20.012 \rightarrow 7.937 \rightarrow 4.740 \rightarrow 793$.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figure_p29_04.png}
+  \caption{Ảnh hưởng của $\sigma = 0.5, 1.0, 2.0$ và $3.5$ khi giữ ngưỡng $50/150$.}
+  \label{fig:lab3_sigma}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Số pixel biên theo $\sigma$ và kích thước kernel Gaussian}
+  \label{tab:lab3_sigma}
+  \begin{tabular}{ccc}
+    \toprule
+    \textbf{Sigma} & \textbf{Kích thước Gaussian} & \textbf{Số pixel biên} \\
+    \midrule
+    0.5 & $5 \times 5$ & 20.012 \\
+    1.0 & $7 \times 7$ & 7.937 \\
+    2.0 & $13 \times 13$ & 4.740 \\
+    3.5 & $23 \times 23$ & 793 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsubsection{Ảnh hưởng của ngưỡng thấp và ngưỡng cao}
+Giữ $\sigma = 1$ trên ảnh đã Gaussian blur và khảo sát 4 cặp ngưỡng:
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figure_p30_01.png}
+  \caption{So sánh bốn cặp ngưỡng trong cùng ảnh đã làm mịn với $\sigma = 1$.}
+  \label{fig:lab3_thresh}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Số pixel biên theo các cặp ngưỡng $T_{\mathrm{low}}/T_{\mathrm{high}}$}
+  \label{tab:lab3_thresh}
+  \begin{tabularx}{\textwidth}{ccX}
+    \toprule
+    \textbf{Cặp ngưỡng (low/high)} & \textbf{Số pixel biên} & \textbf{Diễn giải} \\
+    \midrule
+    30/90 & 15.972 & Giữ nhiều chi tiết yếu hơn. \\
+    50/150 & 7.937 & Cấu hình tham chiếu của bài. \\
+    100/200 & 6.025 & Loại bớt nhiều ứng viên biên. \\
+    20/180 & 8.483 & Khoảng ngưỡng rộng; weak edge vẫn cần nối tới strong edge. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\textbf{Cách đọc kết quả YC2:} Không chọn cấu hình chỉ vì số pixel biên thấp nhất; cần quan sát tính liên tục của đường biên mục tiêu, vị trí biên thật và mức độ giữ lại biên giả từ texture.
+
+\subsection{YC3 -- Áp dụng Canny cho các loại ảnh khác nhau}
+
+\subsubsection{Ảnh nhiễu Gaussian và nhiễu muối tiêu}
+Notebook tạo nhiễu Gaussian ($\sigma_{\mathrm{noise}} = 20$) và nhiễu muối tiêu ($3\%$) với \code{seed = 42}. Nhiễu Gaussian được tiền xử lý bằng Bilateral (\code{d=9, sigmaColor=50, sigmaSpace=5}); nhiễu muối tiêu được tiền xử lý bằng Median $3\times 3$.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figure_p31_01.jpeg}
+  \caption{Ảnh \code{camera} sau khi thêm nhiễu Gaussian và muối tiêu; so sánh đầu ra sau Bilateral và Median.}
+  \label{fig:lab3_noise_img}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figure_p31_04.png}
+  \caption{Bản đồ biên Canny trước và sau tiền xử lý trên hai loại ảnh nhiễu.}
+  \label{fig:lab3_noise_edge}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Số pixel biên trước và sau tiền xử lý trên ảnh nhiễu}
+  \label{tab:lab3_noise}
+  \begin{tabularx}{\textwidth}{l c c X}
+    \toprule
+    \textbf{Tình huống} & \textbf{Trước tiền xử lý} & \textbf{Sau tiền xử lý} & \textbf{Nhận xét} \\
+    \midrule
+    Nhiễu Gaussian ($\sigma_{\mathrm{noise}} = 20$) & 9.003 & 5.938 & Bilateral giảm các biến đổi nhỏ nhưng vẫn giữ biên chính. \\
+    Nhiễu muối tiêu (3\%) + Median $3\times 3$ & 13.201 & 6.963 & Median triệt tiêu các điểm nhiễu cực trị 0/255, giảm mạnh biên giả. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsubsection{Ảnh có độ tương phản thấp}
+Ảnh tương phản thấp được tạo theo phép biến đổi $\mathrm{clip}(100 + 0.25 \times \text{img}, 0, 255)$ (dải mức xám hẹp $\approx 100$--$163$). Để so sánh công bằng, nhánh ``Canny trực tiếp'' vẫn đi qua bước Gaussian blur dùng chung, chỉ bỏ qua Bilateral/Median/EqualizeHist; sau đó đối chiếu với EqualizeHist và CLAHE (\code{clipLimit=2.0, tileGridSize=(8, 8)}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p32_04.jpeg}
+  \caption{So sánh ảnh tương phản thấp, EqualizeHist, CLAHE và bản đồ biên Canny tương ứng.}
+  \label{fig:lab3_contrast}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p32_06.png}
+  \caption{Histogram mức xám trước xử lý, sau EqualizeHist và sau CLAHE.}
+  \label{fig:lab3_contrast_hist}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Kết quả phát hiện biên trên ảnh tương phản thấp}
+  \label{tab:lab3_contrast}
+  \begin{tabularx}{\textwidth}{l c X}
+    \toprule
+    \textbf{Phương pháp} & \textbf{Số pixel biên} & \textbf{Quan sát trong mẫu} \\
+    \midrule
+    Canny trực tiếp & 0 & Không giữ được biên với cặp ngưỡng cố định 50/150. \\
+    EqualizeHist & 13.897 & Kéo giãn quá mức, xuất hiện nhiều biên nền/texture. \\
+    CLAHE (\code{clipLimit=2.0}) & 5.648 & Giữ nét mục tiêu cân đối hơn trong ảnh thử nghiệm. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsubsection{Ảnh có nhiều chi tiết và texture}
+Trên ảnh \code{brick}, áp dụng Bilateral (\code{d=9, sigmaColor=50, sigmaSpace=5}) trước Gaussian và Canny giúp giảm số điểm biên từ \textbf{18.750} xuống \textbf{9.319}, hạn chế vân gạch nhiễu để làm nổi bật các đường ron chính.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figure_p33_05.jpeg}
+  \caption{So sánh ảnh gạch, ảnh sau Bilateral và bản đồ biên Canny trước/sau lọc.}
+  \label{fig:lab3_brick}
+\end{figure}
+
+\subsection{YC4.1 -- Kết hợp Canny với phân đoạn vùng}
+
+Nhánh phân đoạn sử dụng ảnh \code{coins} qua hàm \code{canny\_downstream.segment\_via\_morphology\_and\_holes()} theo pipeline: Gaussian $\rightarrow$ Canny $\rightarrow$ closing (phần tử ellipse $3\times 3$, 1 lần) $\rightarrow$ \code{binary\_fill\_holes} $\rightarrow$ mask (\textbf{41.111 pixel trắng}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p34_01.jpeg}
+  \caption{Các bước phân đoạn ảnh đồng xu từ Canny, closing, tô đầy vùng kín đến ảnh đầu ra theo mask.}
+  \label{fig:lab3_seg}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Các bước và rủi ro cần quan sát trong pipeline phân đoạn YC4.1}
+  \label{tab:lab3_seg}
+  \begin{tabularx}{\textwidth}{l X X}
+    \toprule
+    \textbf{Bước} & \textbf{Mục đích} & \textbf{Rủi ro cần quan sát} \\
+    \midrule
+    Gaussian & Giảm nhiễu/texture trước khi tìm biên. & Làm mờ đường bao mảnh nếu làm quá mạnh. \\
+    Canny & Tạo bản đồ đường biên. & Biên hở khiến vùng không được khép kín. \\
+    Closing $3\times 3$ & Nối khe nhỏ trong đường bao. & Có thể nối nhầm hai vật thể gần nhau. \\
+    Fill holes & Tô phần bên trong vùng kín. & Không tự sửa được đường bao mở lớn. \\
+    Apply mask & Giữ pixel thuộc vùng dự đoán. & Chỉ trực quan hóa; không đếm đồng xu bằng cách chia $41.111$ px cho diện tích cố định và chưa có nhãn chuẩn (Ground Truth) để tính IoU. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\textbf{Các trường hợp biên cần lưu ý ở YC4.1:} Các đồng xu chạm viền ảnh tạo đường biên hở nên \code{binary\_fill\_holes} không thể tô kín; ngược lại các họa tiết khép kín trên mặt đồng xu có thể bị giữ lại thành vùng thừa.
+
+\subsection{YC4.2 -- Nhận dạng hình tròn bằng Hough Circle Transform}
+
+Nhánh Hough dùng lại ảnh xám \code{coins}, làm mịn bằng Gaussian $9\times 9$ ($\sigma = 2$) rồi gọi \code{canny\_downstream.detect\_hough\_circles()} (bọc \code{cv2.HoughCircles} với \code{HOUGH\_GRADIENT}), phát hiện chính xác \textbf{24 hình tròn} (được sắp xếp theo thứ tự từ điển $(y, x)$) khớp với 24 đồng xu trong ảnh mẫu. Lưu ý rằng tổng số lượng $24$ có thể che lấp trường hợp $1\text{ FP} + 1\text{ FN}$ đồng thời, và thuật toán trả về tâm/bán kính cấu trúc tròn chứ không suy luận mệnh giá hay ngữ nghĩa ``tiền xu''.
+
+\begin{lstlisting}[language=Python]
+circles = canny_downstream.detect_hough_circles(
+    circle_smoothed, dp=1.2, min_dist=40,
+    param1=100, param2=25, min_radius=15, max_radius=40
+)
+\end{lstlisting}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figure_p35_01.jpeg}
+  \caption{Kết quả Hough Circle Transform trên ảnh đồng xu; vòng đỏ biểu diễn đường tròn, dấu xanh biểu diễn tâm.}
+  \label{fig:lab3_hough}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Các tham số Hough Circle Transform trong YC4.2}
+  \label{tab:lab3_hough}
+  \begin{tabularx}{\textwidth}{l l X}
+    \toprule
+    \textbf{Tham số} & \textbf{Giá trị} & \textbf{Vai trò} \\
+    \midrule
+    \code{dp} & 1.2 & Tỷ lệ độ phân giải ảnh so với bộ tích lũy tâm. \\
+    \code{minDist} & 40 & Khoảng cách tối thiểu giữa các tâm được phát hiện. \\
+    \code{param1} & 100 & Ngưỡng cao của Canny nội bộ trong \code{HoughCircles}. \\
+    \code{param2} & 25 & Ngưỡng tích lũy quyết định chấp nhận tâm hình tròn. \\
+    \code{minRadius / maxRadius} & 15 / 40 px & Giới hạn bán kính cần tìm trong ảnh mẫu. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Các mở rộng đã triển khai trong mã nguồn (\code{canny\_advanced}, \code{canny\_metrics}, \code{canny\_downstream})}
+
+Khác với phạm vi rút gọn trong Notebook cơ bản, gói \code{src/labs/lab03\_canny/} đã cài đặt đầy đủ các thuật toán mở rộng và bộ đo lường chuẩn:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Đánh giá chất lượng cạnh (\code{canny\_metrics.py}):} Đã cài đặt \code{calculate\_pratt\_fom()} (Pratt's Figure of Merit), \code{calculate\_edge\_f1\_score()} (Precision, Recall, F1 với dung sai khoảng cách), và \code{calculate\_hausdorff\_distance()}.
+  \item \textbf{Tự động hóa ngưỡng \& Canny ảnh màu (\code{canny\_advanced.py}):} Đã cài đặt \code{run\_auto\_canny()} (heuristic theo median), \code{run\_otsu\_canny()} (theo ngưỡng Otsu), \code{run\_multichannel\_canny()} (Canny trên từng kênh màu), và \code{run\_di\_zenzo\_gradient()} (Color Gradient Tensor Di Zenzo).
+  \item \textbf{Xử lý downstream \& video (\code{canny\_downstream.py}):} Ngoài phân đoạn và \code{detect\_hough\_circles()}, còn cài đặt \code{detect\_hough\_lines()}, \code{classify\_polygon\_contours()} và \code{TemporalEdgeFilter} để giảm nhấp nháy (temporal flickering) khi chạy Canny trên luồng video.
+  \item \textbf{Pipeline \& Visuals:} \code{Lab03Pipeline} (\code{pipeline.py}) và 9 hàm trực quan hóa trong \code{visuals.py}.
+\end{itemize}
+
+\subsection{Kiểm tra, giới hạn và kết luận Lab 3}
+
+Bộ kiểm thử Lab 3 trong repository gồm \textbf{22 test cases} trên 3 file: \code{tests/test\_canny.py} (11 tests), \code{tests/test\_lab03\_atomic.py} (4 tests), và \code{tests/test\_lab03\_visuals.py} (7 tests), cùng chuẩn Ruff lint (0 warnings).
+
+Thí nghiệm cho thấy $\sigma$ và ngưỡng kép quyết định sự cân bằng giữa chi tiết và nhiễu; tiền xử lý cần chọn theo đặc tính ảnh (Bilateral cho nhiễu Gaussian/texture, Median cho muối tiêu, CLAHE cho tương phản thấp). Canny tạo bản đồ biên; closing và \code{fill\_holes} chuyển đường bao thành mask vùng; Hough bổ sung mô hình hình học với tâm và bán kính.
+
+\textbf{Đề xuất giao thức đánh giá định lượng khi có Ground Truth:} Dùng chỉ số $\mathrm{IoU} = \frac{|M \cap G|}{|M \cup G|}$ cho mask phân đoạn YC4.1; đối sánh cặp một--một theo khoảng cách tâm và sai số bán kính cho Hough YC4.2; đồng thời tách riêng tập tinh chỉnh tham số (tuning) khỏi tập đánh giá cuối (evaluation).

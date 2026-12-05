@@ -1,0 +1,50 @@
+\section*{Executive Summary}
+\addcontentsline{toc}{section}{Executive Summary}
+
+Báo cáo này tổng hợp toàn bộ năm bài thực hành môn \textbf{Xử lý ảnh và Thị giác máy tính (Computer Vision)} trong repository \code{uth-cv-labs}, đi từ thao tác ảnh cơ bản đến lọc không gian, phát hiện biên, so sánh độ tương đồng hình ảnh và nhận diện khuôn mặt bằng học sâu:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Lab 1} trình bày các thao tác đọc/lưu đa định dạng, chuyển đổi không gian màu (Grayscale, HSV, CIE L*a*b*), cắt vùng quan tâm (ROI), thay đổi kích thước (Resize) và vẽ chú thích.
+  \item \textbf{Lab 2} khảo sát toán tử điểm ảnh, tích chập tuyến tính (Mean, Gaussian, Sharpen), phát hiện biên bậc nhất (Sobel, Prewitt, Laplacian), quy luật tổng hệ số kernel và lọc phi tuyến (Median, Bilateral).
+  \item \textbf{Lab 3} phân tích sâu thuật toán Canny 5 bước, tinh chỉnh $\sigma$ và ngưỡng kép, tiền xử lý trên ảnh khó (nhiễu Gaussian/muối tiêu, tương phản thấp, kết cấu dày), phân đoạn vùng và phát hiện đường tròn bằng Hough Circle Transform.
+  \item \textbf{Lab 4} triển khai 2D DWT và mã băm Wavelet Hash (baseline 192 bit RGB--LL--median), khoảng cách Hamming, đánh giá ROC/PR trên 147 cặp ảnh Calibration/Evaluation, đối sánh với aHash/dHash/pHash và truy vấn ảnh tương đồng Top-$k$.
+  \item \textbf{Lab 5} kết hợp MTCNN (3 tầng P-Net, R-Net, O-Net) và FaceNet (\code{InceptionResnetV1}, embedding 512 chiều chuẩn hóa L2) với ngưỡng Cosine Similarity $> 0.70$ cho bài toán đăng ký và nhận diện khuôn mặt thời gian thực.
+\end{itemize}
+
+\begin{quote}
+\textbf{Lưu ý về dữ liệu minh họa Lab 5:} Các bài thực hành sử dụng ảnh mẫu trong \code{data/samples/} và môi trường được ghi nhận riêng trong từng Notebook/Pipeline. Riêng Lab 5 chạy MTCNN/FaceNet trên thiết bị CUDA với ảnh mẫu tĩnh và dữ liệu embedding tổng hợp khi \code{FaceDatabase} trống; do đó, các đồ thị synthetic (t-SNE, KDE, ROC 125 mẫu) và ảnh OSD chế độ \code{batch} không được diễn giải thành độ chính xác nhận diện trên tập người thật hoặc benchmark FPS phần cứng độc lập.
+\end{quote}
+
+\subsection*{Tổng quan Kết quả Thực hiện (Labs 1--5)}
+
+\begin{table}[H]
+  \centering
+  \caption{Tổng hợp phạm vi kỹ thuật, kết quả chính và kiểm thử của Labs 1--5}
+  \label{tab:exec_summary}
+  \begin{tabularx}{\textwidth}{>{\bfseries}l X X}
+    \toprule
+    Hạng mục & Phạm vi & Kết quả \& Kiểm chứng \\
+    \midrule
+    Tổng thể & 5 bài thực hành từ xử lý ảnh cơ bản, lọc, phát hiện biên, Wavelet Hash đến nhận diện khuôn mặt học sâu. & Kiến trúc module hóa \textbf{Ponytail Zero-Bloat}: 100\% logic nằm trong \code{src/}, Notebook chỉ là tầng trình diễn mỏng; \textbf{148/148 kiểm thử (22 tệp)} đạt 100\%; Ruff ghi nhận 2 cảnh báo nhỏ B007 tại \code{lab02\_filters/visuals.py}. \\
+    \addlinespace
+    Lab 1 & OpenCV 5.0.0, Pillow 12.3.0; ảnh JPEG $800 \times 533$; đọc/lưu, BGR/RGB/HSV/Lab, ROI, Resize và chú thích. & Đầy đủ 6 hình minh họa (Hình 1.1--1.6), sơ đồ luồng xử lý, module \code{src/labs/lab01\_basics/} (gồm \code{pipeline.py}), 18 kiểm thử (gồm \code{test\_transforms.py}, \code{test\_lab01\_atomic.py}, \code{test\_data.py}). \\
+    \addlinespace
+    Lab 2 & OpenCV, NumPy, Matplotlib; \code{image-2.jpg} $1920 \times 1080$; toán tử điểm ảnh, tích chập, Sobel/Prewitt/Laplacian, Median/Bilateral. & 17 hình minh họa + 6 biểu đồ phân tích bổ sung trong \code{visuals.py}; 8 module trong \code{src/labs/lab02\_filters/}, 35 kiểm thử (\code{test\_filters.py}, \code{test\_lab02\_*}). \\
+    \addlinespace
+    Lab 3 & OpenCV, scikit-image, SciPy; \code{camera}/\code{brick}/\code{coins}; Canny 5 bước, tinh chỉnh $\sigma$/ngưỡng, tiền xử lý, phân đoạn \& Hough. & Đầy đủ dữ liệu nhiễu Gaussian + Muối tiêu 3\%, Auto/Otsu/Color Canny (\code{canny\_advanced.py}), Pratt FOM/F1/Hausdorff (\code{canny\_metrics.py}), 22 kiểm thử. \\
+    \addlinespace
+    Lab 4 & PyWavelets 1.8.0, NumPy, scikit-learn; 26 ảnh nguồn (130 biến thể, 147 cặp); RGB Wavelet Hash 192 bit, Hamming, ROC/PR, Top-$k$. & Baseline $\tau=18$ đạt Acc $1.0000$ (Cal) và $0.9877$ / F1 $0.9910$ (Eval, AUC $1.000$); bổ sung aHash/dHash/pHash trong \code{pipeline.py}, 36 kiểm thử. \\
+    \addlinespace
+    Lab 5 & MTCNN, FaceNet \code{InceptionResnetV1}; mặt $160 \times 160$, embedding 512-D, Cosine $> 0.70$, đăng ký \& webcam OSD. & Hoàn thiện pipeline đăng ký, nhận diện webcam, centroid pooling, 5 tệp lệnh trong \code{scripts/lab05/}, 27 kiểm thử. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection*{Kiến trúc Mã nguồn Toàn cục (Ponytail Zero-Bloat Architecture)}
+
+Toàn bộ codebase \code{uth-cv-labs} được tổ chức theo kiến trúc phân tầng tối giản \textbf{Ponytail DRY / Zero-Bloat}:
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Lớp tiện ích dùng chung (\code{src/common/}):} Đóng vai trò Single Source of Truth cho toàn bộ 5 bài Lab, gồm \code{io.py} (đọc/lưu/chuyển đổi định dạng ảnh), \code{color.py} (chuyển đổi không gian màu BGR/RGB/Gray/HSV/Lab), \code{metrics.py} (độ đo PSNR/SSIM/MSE), \code{config.py} (nạp cấu hình YAML), \code{device.py} (tự động chọn CUDA/CPU), \code{logger.py} (structured logging), và gói \code{visualizers/} (\code{grid\_plots.py}, \code{image\_plots.py}, \code{metric\_plots.py}).
+  \item \textbf{Các gói thực hành tự trị (\code{src/labs/lab01\_*} -- \code{lab05\_*}):} Mọi thuật toán xử lý ảnh, biến đổi ma trận và pipeline dòng lệnh (\code{pipeline.py}) được tách thành các atomic module độc lập, có PEP 484 Type Hints và Google-style Docstrings.
+  \item \textbf{Notebooks là tầng trình diễn mỏng (\code{notebooks/labs/lab\_01.ipynb} -- \code{lab\_05.ipynb}):} Không chứa logic thuật toán dài dòng, chỉ import từ \code{src.labs} và gọi hàm vẽ từ \code{visuals.py}.
+  \item \textbf{Cấu hình, Scripts và Kiểm thử:} Tham số thực nghiệm quản lý qua 5 file YAML trong \code{configs/}; tự động hóa chạy qua \code{scripts/run\_lab.sh} và các script riêng cho Lab 3--5; kiểm thử toàn diện gồm \textbf{148 tests trên 22 file} (bao gồm 10 tests cho \code{src/common/} và \code{tests/test\_models.py}).
+\end{enumerate}

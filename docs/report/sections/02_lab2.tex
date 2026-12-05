@@ -1,0 +1,333 @@
+\section{Lab 2: Toán tử điểm ảnh và lọc tuyến tính}
+
+\subsection{Mục tiêu và phạm vi thực hành}
+
+Bài thực hành tập trung vào việc hiểu cách các phép toán tác động lên ảnh số ở hai cấp độ: cấp pixel và cấp vùng lân cận. Ở cấp pixel, đầu ra chỉ phụ thuộc giá trị của chính pixel đầu vào. Ở cấp vùng lân cận, mỗi pixel đầu ra là tổ hợp có trọng số của nhiều pixel xung quanh, được xác định bởi kernel.
+\begin{itemize}[leftmargin=1.5em]
+  \item Cài đặt các toán tử điểm ảnh: tăng/giảm độ sáng, thay đổi tương phản, biến đổi âm bản và cắt ngưỡng.
+  \item Hiểu phép tích chập và so sánh lọc trung bình, Gaussian, làm sắc nét.
+  \item Áp dụng đạo hàm bậc nhất (Sobel, Prewitt) và bậc hai (Laplacian) để phát hiện biên.
+  \item Kiểm chứng tác động của tổng hệ số kernel trên vùng ảnh phẳng và ảnh thực.
+  \item So sánh lọc phi tuyến Median và Bilateral trên ảnh có nhiễu muối tiêu.
+\end{itemize}
+
+\subsection{Môi trường, ảnh đầu vào và lộ trình thực hiện}
+
+\begin{table}[H]
+  \centering
+  \caption{Môi trường và ảnh đầu vào trong Lab 2}
+  \label{tab:lab2_env}
+  \begin{tabularx}{\textwidth}{l X}
+    \toprule
+    \textbf{Thành phần} & \textbf{Thông tin ghi nhận} \\
+    \midrule
+    Ngôn ngữ & Python 3.x; runtime notebook ghi nhận Python 3.14.8 \\
+    Thư viện & OpenCV 5.0.0; NumPy 2.5.3; Matplotlib (trực quan hóa) \\
+    Ảnh mẫu & \code{data/samples/image-2.jpg} \\
+    Ảnh màu & Shape \code{(1080, 1920, 3)}, dtype \code{uint8}, thứ tự BGR \\
+    Ảnh xám & Shape \code{(1080, 1920)}, tạo bằng \code{cv2.cvtColor(..., COLOR\_BGR2GRAY)} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Lộ trình thực hiện và ánh xạ module nguồn trong \code{src/labs/lab02\_filters/}}
+  \label{tab:lab2_roadmap}
+  \begin{tabularx}{\textwidth}{c X l}
+    \toprule
+    \textbf{Bước} & \textbf{Nhóm thao tác} & \textbf{Module dự án} \\
+    \midrule
+    1 & Nạp thư viện, kiểm tra ảnh đầu vào & \code{filter\_utils.py} \\
+    2 & Brightness, Contrast, Negative, Threshold & \code{point\_ops.py} \\
+    3 & Mean, Gaussian và Sharpen & \code{linear\_filters.py} \\
+    4 & Sobel, Prewitt, Laplacian và độ lớn gradient & \code{edge\_filters.py} \\
+    5 & Kiểm chứng tổng kernel 0.5 / 1 / 2 / 0 & \code{linear\_filters.py} \\
+    6 & Thêm nhiễu muối tiêu, Median và Bilateral & \code{nonlinear\_filters.py} \\
+    7 & Lưới so sánh, 8 biểu đồ phân tích và pipeline tự động & \code{visuals.py}, \code{pipeline.py} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p16_22.jpeg}
+  \caption{Ảnh đầu vào \code{image-2.jpg} và ảnh Grayscale được tạo từ ảnh BGR.}
+  \label{fig:lab2_input}
+\end{figure}
+
+\subsection{Toán tử điểm ảnh (Point Operations)}
+
+\subsubsection{Thay đổi độ sáng (Brightness)}
+Toán tử độ sáng cộng hoặc trừ một hằng số $\beta$ vào từng kênh màu của pixel, giới hạn trong $[0, 255]$ để tránh tràn số \code{uint8}:
+\[
+g(x, y) = \mathrm{clip}(f(x, y) + \beta, 0, 255)
+\]
+Trong notebook, với $\beta = +50$, miền giá trị đầu ra ghi nhận là $[50, 255]$; với $\beta = -50$, miền giá trị là $[0, 205]$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p17_06.jpeg}
+  \caption{So sánh ảnh gốc với hai phép biến đổi độ sáng $\beta = -50$ và $\beta = +50$.}
+  \label{fig:lab2_brightness}
+\end{figure}
+
+\subsubsection{Thay đổi độ tương phản (Contrast)}
+Phép nhân mỗi pixel với hệ số $\alpha$ làm thay đổi biên độ cường độ:
+\[
+g(x, y) = \mathrm{clip}(\alpha \cdot f(x, y), 0, 255)
+\]
+Khi $\alpha = 0.5$, phân bố mức sáng co về vùng giá trị thấp; khi $\alpha = 1.8$, nhiều pixel bão hòa tại mức $255$. Lưu ý rằng phép nhân $\alpha \cdot f$ không trừ đi mốc xám trung bình nên đồng thời làm thay đổi cả độ sáng lẫn độ tương phản (và biểu đồ histogram RGB dùng trục $Y$ độc lập, \code{xlim=(0, 260)} để quan sát đỉnh bão hòa tại cột $255$, không phải phép cân bằng histogram).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{contrast_comparison.png}
+  \caption{So sánh ảnh gốc với hai phép biến đổi độ tương phản $\alpha = 0.5$ và $\alpha = 1.8$.}
+  \label{fig:lab2_contrast_img}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p17_12.png}
+  \caption{Histogram RGB của ảnh gốc, $\alpha = 0.5$ và $\alpha = 1.8$; đỉnh lớn tại mức 255 thể hiện hiện tượng bão hòa.}
+  \label{fig:lab2_contrast_hist}
+\end{figure}
+
+\subsubsection{Biến đổi âm bản và cắt ngưỡng}
+\textbf{Biến đổi âm bản (Negative):} $g(x, y) = 255 - f(x, y)$, đảo ngược cường độ từng kênh màu; phân bố histogram đối xứng gương qua trục $127.5$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{negative_comparison.png}
+  \caption{So sánh ảnh gốc và ảnh âm bản ($g = 255 - f$).}
+  \label{fig:lab2_negative_img}
+\end{figure}
+
+\textbf{Cắt ngưỡng (Thresholding):} Ảnh Grayscale được nhị phân hóa với $T \in \{80, 127, 180\}$ (mốc trung điểm $127$ của $[0, 255]$ và hai mức lân cận $\approx \pm 50$) theo quy tắc trong \code{point\_ops.py} (\code{cv2.THRESH\_BINARY}):
+\[
+g(x, y) = \begin{cases} 255 & \text{nếu } f(x, y) > T \\ 0 & \text{ngược lại} \end{cases}
+\]
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p18_07.jpeg}
+  \caption{Kết quả phân ngưỡng trên ảnh Grayscale với $T = 80$, $127$ và $180$.}
+  \label{fig:lab2_threshold}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p18_09.jpeg}
+  \caption{Histogram mức xám (PDF) và phân bố tích lũy (CDF) minh họa tỷ lệ pixel hai phía của ngưỡng.}
+  \label{fig:lab2_pdf_cdf}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Tỷ lệ pixel đen/trắng tại các mốc ngưỡng trong Lab 2}
+  \label{tab:lab2_threshold}
+  \begin{tabular}{cccl}
+    \toprule
+    \textbf{Ngưỡng $T$} & \textbf{Pixel đen} & \textbf{Pixel trắng} & \textbf{Nhận xét} \\
+    \midrule
+    80 & 10.2\% & 89.8\% & Ngưỡng thấp, phần lớn pixel vượt ngưỡng \\
+    127 & 37.5\% & 62.5\% & Mốc giữa dải cường độ \\
+    180 & 93.7\% & 6.3\% & Ngưỡng cao, chỉ vùng sáng nhất thành trắng \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Lọc tuyến tính (Linear Filtering)}
+
+Lọc tuyến tính sử dụng kernel $K$ để kết hợp có trọng số các pixel lân cận:
+\[
+g(x, y) = \sum_{i}\sum_{j} K(i, j) \cdot f(x - i, y - j)
+\]
+
+\subsubsection{Lọc trung bình (Mean Filter)}
+Kernel trung bình có các phần tử bằng nhau ($1/49$ cho $K_{7\times 7}$ và $1/441$ cho $K_{21\times 21}$, tổng $\Sigma K = 1$). Notebook đối chiếu kết quả $7\times 7$ tự cài với \code{cv2.blur()}. Kernel càng lớn càng làm mờ mạnh và mất chi tiết nhỏ.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p19_06.jpeg}
+  \caption{Lọc trung bình với kernel $7\times 7$ và $21\times 21$, đối chiếu cùng \code{cv2.blur()}.}
+  \label{fig:lab2_mean}
+\end{figure}
+
+\subsubsection{Lọc Gaussian (Gaussian Filter)}
+Gaussian gán trọng số lớn hơn cho các pixel gần tâm kernel theo hàm mật độ $G(x, y) = \frac{1}{2\pi\sigma^2}\exp\!\left(-\frac{x^2+y^2}{2\sigma^2}\right)$, có tính chất tách biệt 1D ($K_{2D} = g_{1D} \cdot g_{1D}^T$, ví dụ \code{cv2.getGaussianKernel(19, 3.0)}), cho hiệu ứng làm mờ tự nhiên hơn Mean. Thí nghiệm dùng kernel $19\times 19$ ($\sigma = 3.0$, đối chiếu với \code{cv2.GaussianBlur()}) và $43\times 43$ ($\sigma = 7.0$), chọn kích thước cửa sổ xấp xỉ $6\sigma + 1$ để tránh cắt cụt kernel.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p19_11.jpeg}
+  \caption{So sánh Mean/Gaussian và hai mức $\sigma = 3.0$, $\sigma = 7.0$.}
+  \label{fig:lab2_gaussian}
+\end{figure}
+
+\subsubsection{Làm sắc nét (Sharpening)}
+Trong Notebook, kernel làm nét mạnh tâm $21$ được sử dụng (tổng $\Sigma K = 21 - 20 = 1$):
+\[
+K = \begin{bmatrix} -2 & -3 & -2 \\ -3 & 21 & -3 \\ -2 & -3 & -2 \end{bmatrix}, \quad \Sigma K = 1
+\]
+Lưu ý: Trong module lõi \code{linear\_filters.py} (\code{get\_sharpen\_kernel()}, \code{apply\_sharpen\_filter()}) và \code{pipeline.py}, hàm chuẩn cài đặt kernel tâm $5$ kinh điển $\begin{bmatrix} 0 & -1 & 0 \\ -1 & 5 & -1 \\ 0 & -1 & 0 \end{bmatrix}$; cả hai đều giữ nguyên vùng phẳng ($\Sigma K = 1$) và khuếch đại biên, nhưng kernel tâm $21$ có nguy cơ bão hòa \code{uint8} và khuếch đại nhiễu cao hơn. Khác với Sharpen, toán tử \textbf{Laplacian} ($\Sigma K = 0$, đã cài đặt qua \code{edge\_filters.apply\_laplacian()}) triệt tiêu vùng phẳng và chỉ giữ lại biến thiên/biên; muốn làm nét từ Laplacian cần kết hợp theo công thức $\text{Identity} - \text{Laplacian}$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p20_05.jpeg}
+  \caption{So sánh ảnh gốc và ảnh sau khi áp kernel làm nét tâm 21.}
+  \label{fig:lab2_sharpen}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p20_07.jpeg}
+  \caption{Phổ Fourier 2D của ảnh gốc, Mean $7\times 7$, Gaussian $\sigma = 3$ và Sharpen tâm 21.}
+  \label{fig:lab2_fft}
+\end{figure}
+
+\textbf{Phân tích miền tần số (2D FFT) và Bản đồ nhiệt chênh lệch (Residual Heatmap):}
+\begin{itemize}[leftmargin=1.5em]
+  \item Trên phổ $\log(1 + |F(u, v)|)$ sau \code{fftshift} (Hình~\ref{fig:lab2_fft}), Mean và Gaussian là bộ lọc thông thấp nên năng lượng gom mạnh vào vùng tần số thấp ở tâm phổ (triệt tiêu tần số cao); ngược lại Sharpen khuếch đại dải tần số cao ở vùng ngoài tâm.
+  \item Trong đánh giá trực quan, histogram toàn cục có ``điểm mù không gian'' (khi $>90\%$ nền giữ nguyên, độ tương đồng histogram vẫn $>98\%$). Vì vậy hệ thống sử dụng \textbf{Residual Heatmap} $\Delta I(x, y) = |I_{\text{processed}} - I_{\text{orig}}|$ để cô lập chính xác vùng biên/chi tiết bị tác động (ví dụ dải mờ trên heatmap của Mean $21\times 21$ rộng gấp $\approx 3\times$ so với $7\times 7$, trong khi vùng nền phẳng có $\Delta I \approx 0$).
+\end{itemize}
+
+\subsection{Phát hiện biên bằng Sobel, Prewitt và Laplacian}
+
+Sobel và Prewitt xấp xỉ đạo hàm bậc nhất theo hai phương ngang và dọc ($\Sigma K = 0$):
+\begin{table}[H]
+  \centering
+  \caption{Kernel theo phương X của Sobel và Prewitt}
+  \label{tab:lab2_sobel_prewitt}
+  \begin{tabular}{llc}
+    \toprule
+    \textbf{Toán tử} & \textbf{Kernel X} & \textbf{Tổng hệ số} \\
+    \midrule
+    Sobel & \code{[[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]]} & 0 \\
+    Prewitt & \code{[[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]]} & 0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Độ lớn gradient được tính bằng \code{cv2.magnitude()}:
+\[
+G_x = K_x * I, \quad G_y = K_y * I, \quad |G| = \sqrt{G_x^2 + G_y^2}
+\]
+Để tránh ảnh biên bị tối đen khi trực quan hóa, notebook chuẩn hóa thang hiển thị theo percentile 99. Theo số liệu đo đạc định lượng trong báo cáo kỹ thuật \code{LAB\_02\_REPORT.md}, đáp ứng giữa Sobel và Prewitt có \textbf{hệ số tương quan rất cao ($\approx 0.996$)}, trong đó Sobel cho \textbf{biên độ gradient trung bình $\approx 39.5$} so với \textbf{$\approx 28.9$} của Prewitt (mạnh hơn $\approx 1.37\times$ nhờ trọng số hàng giữa bằng $2$ kết hợp làm trơn theo phương vuông góc giúp ít nhạy nhiễu hơn, trong khi Prewitt có hệ số đồng đều đơn giản hơn). Ngoài ra, \code{edge\_filters.py} còn cung cấp \code{apply\_laplacian()} cho đạo hàm bậc hai.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p21_11.jpeg}
+  \caption{Kết quả Sobel và Prewitt theo $G_x$, $G_y$ và độ lớn gradient $|G|$.}
+  \label{fig:lab2_sobel_prewitt}
+\end{figure}
+
+\subsection{Tự thiết kế kernel và quy luật tổng hệ số}
+
+Trên một vùng ảnh phẳng có giá trị đồng nhất $f(x, y) = c$, khi áp dụng kernel $K$, đầu ra tuân theo $g(x, y) = c \times \Sigma K$.
+
+\begin{table}[H]
+  \centering
+  \caption{Kiểm chứng quy luật tổng hệ số kernel trên vùng phẳng $64 \times 64$ ($c = 100$)}
+  \label{tab:lab2_kernel_sum}
+  \begin{tabular}{cccl}
+    \toprule
+    \textbf{Tổng $\Sigma K$} & \textbf{Giá trị $c$} & \textbf{Output đo tại vùng giữa} & \textbf{Diễn giải} \\
+    \midrule
+    0.5 & 100 & 50 & Giảm cường độ còn một nửa \\
+    1.0 & 100 & 100 & Giữ nguyên cường độ vùng phẳng \\
+    2.0 & 100 & 200 & Tăng cường độ lên gấp đôi \\
+    0.0 & 100 & 0 & Triệt tiêu vùng phẳng \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p22_09.jpeg}
+  \caption{Kiểm chứng trên vùng phẳng $64 \times 64$ với $c = 100$; thang hiển thị cố định $[0, 255]$.}
+  \label{fig:lab2_flat_patch}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p22_13.jpeg}
+  \caption{Tác động của các kernel có tổng hệ số khác nhau trên ảnh màu thực tế.}
+  \label{fig:lab2_kernel_color}
+\end{figure}
+
+Lưu ý rằng tổng $\Sigma K = 1$ bảo toàn cường độ trên vùng phẳng, nhưng không tự phân biệt được làm mờ với làm nét: phép làm mờ Mean/Gaussian chỉ dùng hệ số dương, còn phép làm nét đòi hỏi \textbf{đồng thời} $\Sigma K = 1$ và các hệ số lân cận âm để khuếch đại biến thiên. Ngược lại, khi $\Sigma K = 0$ (Laplacian/Sobel/Prewitt), $>95\%$ điểm ảnh trên vùng đồng nhất bị triệt tiêu về $0$.
+
+\subsection{Lọc phi tuyến tính (Non-linear Filters)}
+
+Để so sánh công bằng, notebook thêm nhiễu muối tiêu (\code{amount = 0.03}, \code{seed = 42}) vào ảnh mẫu (tạo các đỉnh nhiễu cực trị lên tới $\sim 94.000$ pixel/cột tại hai đầu $0$ và $255$ trên histogram) và đưa qua hai bộ lọc phi tuyến:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Lọc trung vị (Median, \code{ksize = 3}):} Lấy trung vị lân cận (thống kê thứ tự) nên triệt tiêu gần như hoàn toàn hai đỉnh nhiễu cực trị $0/255$ trên histogram.
+  \item \textbf{Lọc song phương (Bilateral, \code{d = 9, sigmaColor = 75.0, sigmaSpace = 75.0}):} Kết hợp khoảng cách không gian và chênh lệch cường độ giữa các pixel để giữ cạnh, nhưng với nhiễu xung cực trị vẫn còn sót nhiều điểm nhiễu hơn Median.
+\end{itemize}
+Cả hai bộ lọc này đều không thể biểu diễn bằng một ma trận tích chập tuyến tính cố định áp dụng cho mọi vùng ảnh.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p23_08.jpeg}
+  \caption{Ảnh gốc, ảnh thêm nhiễu muối tiêu 3\%, kết quả Median $3\times 3$ và Bilateral.}
+  \label{fig:lab2_nonlinear}
+\end{figure}
+
+\subsection{So sánh tổng hợp các bộ lọc và hệ thống trực quan hóa}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p24_03.jpeg}
+  \caption{Lưới so sánh ảnh gốc, Mean, Gaussian, Sharpen, Negative, Median và Bilateral.}
+  \label{fig:lab2_all_grid}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p24_05.jpeg}
+  \caption{So sánh ảnh độ lớn gradient Sobel và Prewitt.}
+  \label{fig:lab2_grad_cmp}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Bảng tổng hợp các bộ lọc và toán tử trong Lab 2}
+  \label{tab:lab2_summary}
+  \begin{tabularx}{\textwidth}{l l c X}
+    \toprule
+    \textbf{Bộ lọc} & \textbf{Loại} & \textbf{$\Sigma K$} & \textbf{Tác dụng nổi bật} \\
+    \midrule
+    Mean (box) & Tuyến tính & 1 & Làm mờ đều; kernel lớn làm mất nhiều chi tiết \\
+    Gaussian & Tuyến tính & 1 & Làm mờ tự nhiên; trọng số tâm lớn hơn \\
+    Sharpen & Tuyến tính & 1 & Tăng cường chi tiết biên; có thể khuếch đại nhiễu \\
+    Sobel & Tuyến tính & 0 & Phát hiện biên bậc nhất (trọng số giữa = 2, mạnh hơn $\approx 1.37\times$) \\
+    Prewitt & Tuyến tính & 0 & Phát hiện biên bậc nhất với trọng số đều \\
+    Laplacian & Tuyến tính & 0 & Đạo hàm bậc hai, triệt tiêu vùng phẳng, nhạy biên mảnh \\
+    Median & Phi tuyến & --- & Khử nhiễu muối tiêu hiệu quả (thống kê thứ tự) \\
+    Bilateral & Phi tuyến & --- & Làm mượt và giữ cạnh theo chênh lệch cường độ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Ngoài hai biểu đồ phân tích đã chèn ở Hình~\ref{fig:lab2_pdf_cdf} (\code{plot\_threshold\_cdf\_analysis}) và Hình~\ref{fig:lab2_fft} (\code{plot\_fft\_filter\_spectra}), module \code{visuals.py} còn triển khai 6 hàm trực quan hóa chuyên sâu khác (đều có unit test trong \code{test\_lab02\_visuals.py}): \code{plot\_point\_op\_transfer\_curves} (đã chạy trong \code{lab\_02.ipynb}), \code{plot\_edge\_step\_response\_profile}, \code{plot\_gradient\_vector\_field}, \code{plot\_gradient\_3d\_surface}, \code{plot\_kernel\_sum\_dc\_characteristics} và \code{plot\_bilateral\_decomposition\_profile}, cùng bản đồ nhiệt chênh lệch (\code{show\_heatmaps}) và histogram (\code{show\_histograms}) trong Notebook. Cần lưu ý một chi tiết biên nhỏ: \code{point\_ops.py} dùng $f > T$ (\code{cv2.THRESH\_BINARY}), trong khi \code{plot\_point\_op\_transfer\_curves} vẽ đường cong theo $x \ge T$ và \code{plot\_threshold\_cdf\_analysis} lấy chỉ số \code{cdf[t-1]}.
+
+\subsection{Kiểm thử chất lượng và thảo luận}
+
+\begin{table}[H]
+  \centering
+  \caption{Tổng hợp kiểm thử và kiểm toán mã nguồn Lab 2}
+  \label{tab:lab2_qa}
+  {\small
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.5cm} l X}
+    \toprule
+    \textbf{Hạng mục} & \textbf{Trạng thái} & \textbf{Chi tiết kiểm chứng trong repository} \\
+    \midrule
+    \code{tests/test\_filters.py} & Đạt (22/22) & 3 smoke + 19 unit tests cho toán tử điểm ảnh, lọc tuyến tính, biên và lọc phi tuyến. \\
+    \code{tests/test\_lab02\_atomic.py} & Đạt (5/5) & Kiểm thử cấu trúc atomic module và \code{filter\_utils.py}. \\
+    \code{tests/test\_lab02\_visuals.py} & Đạt (8/8) & Kiểm thử 8 hàm biểu đồ phân tích trong \code{visuals.py}. \\
+    Ruff & 2 cảnh báo B007 & \code{ruff check src tests} ghi nhận 2 biến vòng lặp chưa dùng (\code{idx}, \code{mag\_2d}) tại \code{lab02\_filters/visuals.py:465,479}. \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\textbf{Lưu ý về tính nhất quán dữ liệu:} Tài liệu Markdown cũ (\code{LAB\_02\_REPORT.md}) ghi Python 3.12.7 / NumPy 2.2.6 và $\beta = -50$ có max $= 197$; trong khi output notebook \code{lab\_02.ipynb} ghi Python 3.14.8 / NumPy 2.5.3 và $\beta = -50$ có max $= 205$. Báo cáo này ưu tiên giá trị thực tế trong notebook thực thi.

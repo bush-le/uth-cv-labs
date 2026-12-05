@@ -1,0 +1,269 @@
+\section{Lab 4: So sánh ảnh bằng Wavelet Hash}
+
+\subsection{Mục tiêu, phạm vi và môi trường thực nghiệm}
+
+Lab 4 tập trung vào so sánh sự tương đồng của ảnh bằng biến đổi Wavelet rời rạc hai chiều (2D DWT) và mã băm cảm nhận (Wavelet Perceptual Hashing). Pipeline đi từ chuẩn bị các cặp ảnh có nhãn, phân rã Wavelet, lượng tử hóa hệ số, tạo mã nhị phân, tính khoảng cách Hamming đến chọn ngưỡng và đánh giá. Hai nội dung nâng cao gồm khảo sát các cấu hình băm Wavelet (kèm đối sánh aHash/dHash/pHash trong \code{pipeline.py}) và tìm kiếm ảnh theo Top-$k$ (CBIR).
+
+Môi trường thực thi gồm Python 3.13.15, OpenCV 5.0.0, NumPy 2.5.3, PyWavelets 1.8.0, SciPy 1.18.1 và scikit-learn 1.9.1 (chạy trên CPU). Toàn bộ cấu hình dữ liệu và siêu tham số được quản lý qua \code{configs/dataset/lab04\_pairs.yaml} và \code{configs/experiment/lab04\_wavelet.yaml}.
+
+\subsection{Dữ liệu, định nghĩa nhãn và cách chia tập}
+
+Bộ thử nghiệm gồm \textbf{26 ảnh nguồn} (kích thước gốc xấp xỉ $141\times 141$ đến $196\times 196$, kiểm tra tính toàn vẹn bằng SHA-256 trong \code{lab04\_pairs.yaml}; đã lọc bỏ 2 ảnh chụp nhóm và làm sạch ảnh có watermark trước đó, đảm bảo mỗi ảnh là một khung đơn): 14 ảnh trong nhóm \code{chihua\_muffin} (7 Chihuahua, 7 muffin) và 12 ảnh trong nhóm \code{meo\_kem} (6 mèo, 6 kem). Mỗi ảnh nguồn tạo 4 biến thể: tăng sáng $\times 1.3$, giảm sáng $\times 0.7$, nhiễu Gaussian ($\sigma = 10$, \code{seed = 42}) và nén JPEG chất lượng 50, cho tổng cộng \textbf{104 ảnh biến thể} và \textbf{130 ảnh}.
+
+Nhãn được định nghĩa theo \textbf{cùng ảnh nguồn}: nhãn $1$ là cặp (ảnh gốc, biến thể của chính ảnh đó); nhãn $0$ là cặp hai ảnh gốc khác loại trong cùng chủ đề (ví dụ chó--muffin hoặc mèo--kem). Do gán nhãn theo cùng ảnh nguồn chứ không theo ngữ nghĩa, các cặp khác nguồn giống nhau về thị giác (ví dụ Chihuahua và muffin có màu sắc tương tự) vẫn được tính là cặp âm (hoặc dương tính giả -- FP) nếu khoảng cách Hamming nhỏ.
+
+\begin{table}[H]
+  \centering
+  \caption{Phân chia tập Calibration và Evaluation trong Lab 4}
+  \label{tab:lab4_split}
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Nhóm dữ liệu} & \textbf{Ảnh nguồn} & \textbf{Biến thể} & \textbf{Cặp dương} & \textbf{Cặp âm} & \textbf{Tổng cặp} \\
+    \midrule
+    Calibration & 12 & 48 & 48 & 18 & 66 \\
+    Evaluation & 14 & 56 & 56 & 25 & 81 \\
+    \textbf{Tổng cộng} & \textbf{26} & \textbf{104} & \textbf{104} & \textbf{43} & \textbf{147} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Calibration và Evaluation hoàn toàn tách biệt ảnh nguồn; tuy nhiên 147 cặp không phải 147 quan sát độc lập hoàn toàn do nhiều cặp dùng chung ảnh nguồn, và bộ ảnh chưa có metadata cá thể/tác giả chi tiết.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p38_01.jpeg}
+  \caption{Ví dụ cặp dương cùng nguồn (ảnh gốc và biến thể) và cặp âm khác loại trong cùng chủ đề.}
+  \label{fig:lab4_pairs}
+\end{figure}
+
+\subsection{Cơ sở lý thuyết: 2D DWT và Wavelet Hash}
+
+Biến đổi Wavelet 2D phân rã ảnh thành bốn dải hệ số: $cA$ (LL -- xấp xỉ giữ cấu trúc tổng thể) và $cH, cV, cD$ (chi tiết ngang, dọc, chéo). Hàm \code{pywt.wavedec2} trả về cấu trúc gồm ma trận xấp xỉ và các tuple hệ số chi tiết theo từng mức.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p38_08.png}
+  \caption{Phân rã 2D DWT một mức, bố cục bốn dải hệ số Mallat và tỷ lệ tập trung năng lượng Frobenius theo từng dải.}
+  \label{fig:lab4_dwt}
+\end{figure}
+
+\subsection{Baseline RGB--LL--median và mã băm 192 bit}
+
+Ảnh đầu vào được chuẩn hóa về RGB, tách thành 3 kênh R, G, B (Hình~\ref{fig:lab4_rgb}), chuyển sang float $[0, 1]$, Resize về $256 \times 256$ (\code{INTER\_AREA}), phân rã với wavelet \code{db4}, \code{level = 1}, chế độ biên \code{symmetric} (thu được ma trận LL kích thước $131 \times 131$). Mỗi ma trận LL được thu nhỏ về $8 \times 8$ và lượng tử hóa theo median từng kênh:
+\[
+h_c(i) = \begin{cases} 1 & \text{nếu } LL_{c,8}(i) > \mathrm{median}(LL_{c,8}) \\ 0 & \text{ngược lại} \end{cases}, \qquad B = 3 \times 8 \times 8 = 192 \text{ bit (R|G|B)}
+\]
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{rgb_channels.png}
+  \caption{Tách ba kênh màu R, G, B trước khi phân rã Wavelet trong baseline 192 bit.}
+  \label{fig:lab4_rgb}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figure_p39_07.jpeg}
+  \caption{Minh họa LL, LL sau Resize $8 \times 8$ và ma trận bit của ba kênh RGB.}
+  \label{fig:lab4_ll_bits}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{bit_quantization.png}
+  \caption{Trực quan hóa quá trình lượng tử hóa bit và sự khác biệt bit giữa ảnh gốc với biến thể.}
+  \label{fig:lab4_bit_quant}
+\end{figure}
+
+Lưu ý rằng tham số \code{bits = 8} biểu thị kích thước cạnh ma trận $8\times 8$ trên mỗi kênh (tổng 192 bit = 24 byte khi đóng gói bit, hoặc 192 byte khi lưu dưới dạng mảng \code{uint8}). Quy tắc so sánh nghiêm ngặt ($>$ median $\rightarrow 1$, $\le$ median $\rightarrow 0$) khiến ảnh đồng nhất hoàn toàn tạo ra toàn bit $0$ (không ép 32 bit 1/kênh), và do không gian băm hữu hạn nên khoảng cách Hamming bằng $0$ không chứng minh hai tệp ảnh giống hệt nhau ở mức byte.
+
+\subsection{Khoảng cách Hamming và đánh giá độ tương đồng}
+
+Khoảng cách Hamming đếm số bit khác nhau giữa hai mã có cùng độ dài $B$ (hàm \code{hamming\_distance()} trong \code{wavelet\_distance.py} kiểm tra nghiêm ngặt mảng nhị phân 1D khác rỗng và bằng độ dài, tránh cắt cụt ngầm kiểu \code{zip}):
+\[
+D_H(h_1, h_2) = \sum_{k=1}^{B} \mathbf{1}[h_{1,k} \neq h_{2,k}] = \mathrm{popcount}(h_1 \oplus h_2), \qquad d_H = \frac{D_H}{B}
+\]
+Độ tương đồng quy ước $1 - d_H$ chỉ phản ánh tỷ lệ bit trùng nhau chứ không phải xác suất hai ảnh cùng nguồn. Ngưỡng $\tau$ được chọn trên Calibration theo tiêu chí Youden $J = \mathrm{Recall} + \mathrm{Specificity} - 1$ (chọn ngưỡng nhỏ nhất nếu có cùng $J$) và giữ nguyên khi đánh giá Evaluation. ROC sử dụng điểm số $-D_H$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p40_06.png}
+  \caption{Ma trận khoảng cách Hamming đôi một giữa 26 ảnh nguồn; ma trận đối xứng và đường chéo bằng 0.}
+  \label{fig:lab4_hamming_mat}
+\end{figure}
+
+\subsection{Kết quả YC1--YC2: tạo hash và so sánh Hamming}
+
+Hệ thống tạo 130 mã băm 192 bit \code{uint8}. Ví dụ minh họa cho thấy cặp Chihuahua cùng nguồn có $D_H = 2$, cặp mèo cùng nguồn có $D_H = 14$, trong khi hai cặp âm minh họa có $D_H = 98$ và $80$. Trên Calibration, cặp dương có $D_H \in [0, 18]$, cặp âm có $D_H \in [50, 98]$. Trên Evaluation, cặp dương có $D_H \in [0, 20]$ và cặp âm có $D_H \in [70, 126]$. Hình~\ref{fig:lab4_channel_dist} minh họa đóng góp khoảng cách Hamming trên từng kênh R, G, B.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{channel_distances.png}
+  \caption{Phân tích đóng góp khoảng cách Hamming theo từng kênh R, G, B.}
+  \label{fig:lab4_channel_dist}
+\end{figure}
+
+\subsection{YC3--YC4: độ bền, chọn ngưỡng và kết quả Evaluation}
+
+Khảo sát độ bền YC3 (\code{measure\_robustness} trong \code{wavelet\_evaluation.py}) trên 12 ảnh Calibration với 7 phép biến đổi được ghi nhận trong \code{LAB\_04\_REPORT.md} và cấu hình \code{geometric\_checks} của \code{lab04\_wavelet.yaml} (lưu ý: phiên bản rút gọn hiện tại của \code{lab\_04.ipynb} đã lược bỏ cell YC3 này, trong khi \code{pipeline.py} mở rộng đánh giá lên 12 phép biến dạng).
+
+\begin{table}[H]
+  \centering
+  \caption{Độ bền của Wavelet Hash 192 bit trước 7 phép biến đổi trên 12 ảnh Calibration}
+  \label{tab:lab4_robustness}
+  \begin{tabularx}{\textwidth}{l c c X}
+    \toprule
+    \textbf{Biến đổi} & \textbf{Median Hamming} & \textbf{Min--Max} & \textbf{Nhận xét} \\
+    \midrule
+    Bright $\times 1.3$ & 7 & 0--18 & Có thể thay đổi bit do clipping vùng sáng. \\
+    Dark $\times 0.7$ & 0 & 0--0 & Mã không đổi trong mẫu calibration này. \\
+    Gaussian noise & 2 & 0--4 & Thay đổi nhỏ trên mẫu khảo sát. \\
+    JPEG Q50 & 3 & 0--6 & Tương đối ổn định với nén mất dữ liệu. \\
+    Crop 80\% & 40 & 36--54 & Bố cục thay đổi làm Hamming tăng mạnh. \\
+    Rotate $5^\circ$ & 15 & 12--20 & Có thể vượt sát ngưỡng 18. \\
+    Flip ngang & 77 & 42--104 & Mã nhạy với phản xạ trái--phải. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{robustness.png}
+  \caption{Biểu đồ độ bền khoảng cách Hamming theo các phép biến đổi quang học và hình học.}
+  \label{fig:lab4_robustness}
+\end{figure}
+
+Ngưỡng tối ưu từ Calibration là $\tau = 18$ bit. Kết quả tổng hợp (bao gồm đầy đủ \textbf{Precision} và \textbf{F1}, so với baseline đoán lớp đa số là $56/81 \approx 69.1\%$):
+
+\begin{table}[H]
+  \centering
+  \caption{Kết quả phân loại cặp ảnh trên Calibration và Evaluation tại ngưỡng $\tau = 18$ bit}
+  \label{tab:lab4_eval}
+  {\small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcccccccccc}
+    \toprule
+    \textbf{Tập} & \textbf{TP} & \textbf{TN} & \textbf{FP} & \textbf{FN} & \textbf{Acc} & \textbf{Prec} & \textbf{Rec} & \textbf{Spec} & \textbf{F1} & \textbf{AUC} \\
+    \midrule
+    Calibration & 48 & 18 & 0 & 0 & 1.0000 & 1.0000 & 1.0000 & 1.0000 & 1.0000 & 1.0000 \\
+    Evaluation & 55 & 25 & 0 & 1 & 0.9877 & 1.0000 & 0.9821 & 1.0000 & 0.9910 & 1.0000 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+Phân tách theo từng chủ đề trên tập Evaluation:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{chihua\_muffin:} $32$ TP, $16$ TN, $0$ FP, $0$ FN $\rightarrow$ Accuracy $= 1.0000$, Precision $= 1.0000$, Recall $= 1.0000$, Specificity $= 1.0000$, F1 $= 1.0000$, AUC $= 1.0000$.
+  \item \textbf{meo\_kem:} $23$ TP, $9$ TN, $0$ FP, $1$ FN $\rightarrow$ Accuracy $= 0.9697$, Precision $= 1.0000$, Recall $= 0.9583$, Specificity $= 1.0000$, F1 $= 0.9787$, AUC $= 1.0000$.
+\end{itemize}
+
+Cặp bị bỏ sót duy nhất (FN) là \code{meo\_kem\_doi\_tuong\_12} và biến thể tăng sáng ($\times 1.3$) với tổng Hamming $= 20$ bit ($R=12, G=6, B=2$). Vì ROC AUC đo chất lượng xếp hạng trên toàn bộ các ngưỡng còn confusion matrix cố định tại $\tau = 18$ (không tinh chỉnh lại trên Evaluation để tránh rò rỉ dữ liệu), $\mathrm{AUC} = 1.000$ vẫn có thể đi kèm $1$ FN tại ngưỡng $\tau = 18$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{dual_distance_distribution.png}
+  \caption{Phân bố khoảng cách Hamming của cặp dương và cặp âm trên Calibration và Evaluation (kèm đường tham chiếu phân phối ngẫu nhiên $N(96, 48)$ và khoảng cách an toàn $\Delta$).}
+  \label{fig:lab4_dist_dist}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p42_01.png}
+  \caption{Quét các chỉ số Accuracy, Recall, Specificity, F1 và tiêu chí Youden $J$ trên Calibration; dải ngưỡng không lỗi đạt $[18, 48]$ và chọn ngưỡng nhỏ nhất $\tau = 18$.}
+  \label{fig:lab4_youden}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p42_03.png}
+  \caption{Đường cong ROC và Precision--Recall (kèm đường đồng mức Iso-F1 và điểm vận hành $P=1.00, R=0.98, \mathrm{F1}=0.99$) trên Evaluation ($\mathrm{AUC} = 1.000$).}
+  \label{fig:lab4_roc}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p43_01.jpeg}
+  \caption{Cặp cùng nguồn bị bỏ sót ở Evaluation (\code{meo\_kem\_doi\_tuong\_12}): ảnh gốc, biến thể tăng sáng, ảnh chênh lệch RGB (khuếch đại $\times 3$) và vị trí bit khác nhau.}
+  \label{fig:lab4_fn}
+\end{figure}
+
+\subsection{Nâng cao 1: khảo sát các cấu hình Wavelet và đối sánh aHash/dHash/pHash}
+
+Bốn cấu hình Wavelet được đối sánh bằng khoảng cách chuẩn hóa $d_H$. Riêng cấu hình \code{Gray Step L3} thay đổi đồng thời bốn yếu tố thiết kế (không gian màu RGB $\rightarrow$ Gray, thang giá trị $[0, 255]$, dùng toàn bộ các dải hệ số ở mức 3 thay vì riêng LL, và lượng tử hóa chẵn/lẻ bước 2: $q = \mathrm{rint}(c/2)$, bit $= q \bmod 2$), tạo ra mã dài \textbf{71.542 bit} nhưng Recall giảm còn $0.5536$ (do đó không thể quy toàn bộ mức giảm Recall chỉ cho \code{level=3} hay loại wavelet).
+
+\begin{table}[H]
+  \centering
+  \caption{So sánh bốn cấu hình Wavelet Hash trên tập Evaluation}
+  \label{tab:lab4_configs}
+  {\small
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Cấu hình} & \textbf{Độ dài mã} & \textbf{$\tau$ chuẩn hóa} & \textbf{Accuracy} & \textbf{Recall} & \textbf{Specificity} & \textbf{AUC} \\
+    \midrule
+    RGB db4 L1 (baseline) & 192 & 0.093750 & 0.9877 & 0.9821 & 1.0000 & 1.0000 \\
+    RGB haar L1 & 192 & 0.072917 & 0.9877 & 0.9821 & 1.0000 & 1.0000 \\
+    RGB db4 L2 & 192 & 0.093750 & 0.9753 & 0.9643 & 1.0000 & 1.0000 \\
+    Gray Step L3 & 71.542 & 0.294163 & 0.6914 & 0.5536 & 1.0000 & 0.7157 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figure_p44_01.jpeg}
+  \caption{So sánh Recall và Specificity của bốn cấu hình Wavelet trên Evaluation.}
+  \label{fig:lab4_cfg_cmp}
+\end{figure}
+
+\textbf{Cài đặt mở rộng trong mã nguồn:} Bên cạnh 4 cấu hình trên, \code{wavelet\_core.py} đã cài đặt đầy đủ \code{average\_hash()} (aHash), \code{difference\_hash()} (dHash), \code{phash\_dct()} (pHash) và chế độ \code{mode='mean'}. Pipeline \code{Lab04Pipeline} (\code{pipeline.py}) đối sánh trực tiếp wHash với aHash/dHash/pHash trên 12 phép biến dạng, đồng thời thử nghiệm bất biến góc xoay ($0^\circ$--$270^\circ$ bằng multi-hash 4 góc) và mô phỏng chỉ mục quy mô lớn (Linear Scan vs Multi-Index Hashing -- MIH).
+
+\subsection{Nâng cao 2: tìm kiếm ảnh tương đồng \texorpdfstring{Top-$k$}{Top-k} (CBIR)}
+
+Thử nghiệm lấy một ảnh biến thể JPEG làm truy vấn tìm trong 14 ảnh gốc Evaluation:
+
+\begin{table}[H]
+  \centering
+  \caption{Kết quả truy hồi Top-3 cho ảnh truy vấn \code{chihua\_muffin\_doi\_tuong\_02\_\_jpeg}}
+  \label{tab:lab4_topk}
+  \begin{tabular}{clcc}
+    \toprule
+    \textbf{Thứ hạng} & \textbf{Ảnh ứng viên} & \textbf{Hamming} & \textbf{Cùng nguồn?} \\
+    \midrule
+    Top 1 & \code{chihua\_muffin\_doi\_tuong\_02} & 2 & Có \\
+    Top 2 & \code{chihua\_muffin\_doi\_tuong\_03} & 84 & Không \\
+    Top 3 & \code{chihua\_muffin\_doi\_tuong\_08} & 90 & Không \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figure_p44_10.jpeg}
+  \caption{Ảnh truy vấn JPEG và ba ảnh gốc được xếp hạng theo khoảng cách Hamming.}
+  \label{fig:lab4_topk_img}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figure_p45_01.png}
+  \caption{Biểu đồ khoảng cách Top-$k$: Top-1 nằm dưới ngưỡng 18 bit với khoảng cách nhảy vọt $\Delta = 82$ bit so với Top-2 và Top-3 (đều vượt ngưỡng $\tau = 18$).}
+  \label{fig:lab4_topk_bar}
+\end{figure}
+
+Lưu ý rằng Top-$k$ luôn trả về $k$ ứng viên gần nhất bất kể khoảng cách có vượt ngưỡng $\tau = 18$ hay không (Top-2 $= 84$ và Top-3 $= 90$ đều không được xem là tương tự), và đây là ví dụ truy vấn đơn lẻ chứ chưa phải đánh giá Recall@$k$ trên nhiều truy vấn.
+
+\subsection{Câu hỏi mở rộng lý thuyết và hướng phát triển CBIR}
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Xử lý xoay góc lớn:} Wavelet Hash nhạy với phép xoay; có thể khắc phục bằng lưu 4 mã ứng với các góc $0^\circ, 90^\circ, 180^\circ, 270^\circ$ (đã cài đặt trong \code{pipeline.py}) hoặc chuẩn hóa hướng theo trục chính (PCA/moments).
+  \item \textbf{Chỉ mục quy mô hàng triệu ảnh:} Thay cho quét tuyến tính $O(N)$, sử dụng Multi-Index Hashing (MIH -- chia mã 192 bit thành các bảng băm con), Locality-Sensitive Hashing (LSH) hoặc cây không gian metric (VP-Tree / BK-Tree).
+  \item \textbf{Wavelet Hash vs Deep Embeddings:} wHash rất nhẹ, chạy nhanh trên CPU, phù hợp phát hiện trùng lặp gần (near-duplicate) và lọc sơ bộ; Deep Embeddings (CLIP, ResNet) nắm bắt ngữ nghĩa tốt hơn nhưng chi phí tính toán cao hơn.
+  \item \textbf{WPT và DTCWT:} Wavelet Packet Transform (WPT) phân rã cả các dải tần cao; Dual-Tree Complex Wavelet Transform (DTCWT) bổ sung tính bất biến dịch chuyển (shift-invariance) và định hướng tốt hơn DWT chuẩn.
+\end{enumerate}
+
+\subsection{Kiểm tra, giới hạn và kết luận Lab 4}
+
+Bộ kiểm thử Lab 4 trong repository gồm \textbf{36 test cases} trên 5 file: \code{test\_wavelet\_hash.py} (9), \code{test\_lab04\_atomic.py} (4), \code{test\_lab04\_baseline.py} (13), \code{test\_lab04\_pairs.py} (3), và \code{test\_lab04\_visuals.py} (7).
+
+Kết luận: Baseline RGB--LL--median 192 bit đạt 80/81 cặp Evaluation ($\mathrm{Acc}=0.9877$, $\mathrm{F1}=0.9910$, $\mathrm{AUC}=1.000$) tại ngưỡng $\tau = 18$ bit. Phương pháp ổn định với giảm sáng, nhiễu nhẹ và nén JPEG, nhưng nhạy với cắt cúp (crop) và lật ngang (flip).
